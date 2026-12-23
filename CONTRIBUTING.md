@@ -8,6 +8,8 @@ Run the suite from the repository root on macOS.
 
 The suite uses temporary home directories. Its terminal test compiles a small stand-in for each agent, opens three pseudo-terminals, and checks the exact owner PID, session ID and authentication bytes. The stubs run through symlinks, check that the agent inherited no child, and simulate interrupt delivery. A separate test checks terminal cleanup when the agent does not own the terminal session. The suite makes no model calls. Optional style checks are `ruff check .` and `ruff format --check .`.
 
+The Lua tests use the installed Rex CLI to load temporary configurations and simulate terminal callbacks. They skip when Rex is unavailable. For a live check, follow the [Lua guide](lua/README.md) and compare the palette and watch output with a trusted test pane.
+
 ## Before proposing a change
 
 - Cover one observable behavior per test. Include a pass-through test when adding a supported CLI invocation.

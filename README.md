@@ -20,6 +20,10 @@ Some agents report conversations to Rex natively; others use a lightweight local
 > [!NOTE]
 > This repository packages those local launchers and native configuration checks for clean installation. Terminal integration tests pass, but a full reboot with the packaged version still needs verification.
 
+## Optional Rex Lua tools
+
+[Check a pane from the command palette or watch resume events](lua/README.md) with Rex alone. The Lua module can also enable detection for explicit `agy --conversation <uuid>` and `opencode --session <id>` launches. Keep the Python launchers if you need to discover IDs from bare launches.
+
 ## Quickstart
 
 **Requirements:** macOS with Rex, a zsh login shell, `/usr/bin/python3`, and `/usr/sbin/lsof` (Apple’s Command Line Tools supply Python and the compiler used by the test suite).
