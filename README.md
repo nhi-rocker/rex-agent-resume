@@ -16,10 +16,11 @@ rex config check &&
 rex config reload
 ```
 
-**Open a new Rex tab** and check the setup from any directory.
+**Open a new Rex tab** and check the setup.
 
 ```sh
-~/rex-agent-resume/rex-agent-resume doctor
+cd ~/rex-agent-resume
+./rex-agent-resume doctor
 ```
 
 Start `codex` or `agy` as usual. Only new launches are tracked. [Verify a live conversation](#verify-before-restarting) before your first restart.
@@ -61,7 +62,8 @@ OpenCode is opt-in because passing `--session` changes how a bare launch starts.
 3. From a second tab, run the following with that block ID.
 
 ```sh
-~/rex-agent-resume/rex-agent-resume status 'block:REPLACE_ME'
+cd ~/rex-agent-resume
+./rex-agent-resume status 'block:REPLACE_ME'
 ```
 
 A successful status means Rex selected a trusted record. If needed, inspect `rex block call -b 'block:REPLACE_ME' program_resume_records` locally to compare the command and ID. This output can include private arguments. Do not post it publicly.
