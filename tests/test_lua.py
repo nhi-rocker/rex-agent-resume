@@ -242,8 +242,8 @@ assert(output:find("0 to check") and not output:find("private"),output)
         self.check("""
 rex.args = {}
 os = {getenv=function() return "plain" end}
-local output, timers, handlers = "", {}, {}
-io = {write=function(frame) output=frame end,flush=function() end}
+local output, timers, handlers, frames = "", {}, {}, 0
+io = {write=function(frame) frames=frames+1; output=frame end,flush=function() end}
 rex.on = function(name,callback) handlers[name]=callback end
 rex.after = function(delay,callback)
   assert(delay>0)
@@ -274,18 +274,24 @@ for i=1,5 do
 end
 assert(output:find("Existing work") and output:find("1 ready"),output)
 assert(#timers==0 and scans==3)
+assert(frames==1, "startup painted "..frames.." frames")
+assert(not output:find(string.char(27).."[2J",1,true))
+assert(output:find(string.char(27).."[?2026h",1,true)==1)
+assert(output:find(string.char(27).."[?2026l",1,true))
 handlers.block_created()
 handlers.block_created()
 assert(#timers==1)
 table.remove(timers,1)()
 assert(scans==4 and #timers==0)
+assert(frames==1,"unchanged event repainted the dashboard")
 """)
 
     def test_empty_server_stops_retrying_and_still_handles_events(self):
         self.check("""
 rex.args = {}
 os = {getenv=function() return "plain" end}
-io = {write=function() end,flush=function() end}
+local output=""
+io = {write=function(s) output=s end,flush=function() end}
 local scans,handlers,timers=0,{},{}
 rex.on = function(name,callback) handlers[name]=callback end
 rex.after = function(_,callback) table.insert(timers,callback) end
@@ -295,6 +301,7 @@ require("dashboard")
 assert(scans==0 and #timers==1)
 for i=1,4 do table.remove(timers,1)() end
 assert(scans==4 and #timers==0)
+assert(output:find("Incomplete session list"),output)
 handlers.session_created()
 table.remove(timers,1)()
 assert(scans==5 and #timers==0)

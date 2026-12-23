@@ -109,6 +109,7 @@ local function hints(lines, rows, width)
   lines[#lines+1] = ""
 end
 
+local last_frame
 local function render(rows, incomplete, unreadable, other)
   unreadable, other = unreadable or 0, other or 0
   local width = columns() - 1
@@ -170,7 +171,17 @@ local function render(rows, incomplete, unreadable, other)
   end
   local noun = count == 1 and " other pane" or " other panes"
   lines[#lines+1] = paint("2","  " .. count .. noun .. "  ·  Ctrl-C to exit")
-  io.write((demo and "" or "\027[H\027[2J") .. table.concat(lines,"\n") .. "\n")
+  local frame = table.concat(lines,"\n")
+  if frame == last_frame then return end
+  last_frame = frame
+  if demo then
+    io.write(frame .. "\n")
+  else
+    -- Overwrite in place. A full-screen erase can put the old header into
+    -- scrollback while the palette's new tab is still being sized.
+    local body = table.concat(lines,"\027[K\n")
+    io.write("\027[?2026h\027[H" .. body .. "\027[J\027[?2026l")
+  end
   io.flush()
 end
 
@@ -223,11 +234,11 @@ local function inspect(sid, id)
   return nil, kinds[process_name] or "Other"
 end
 
-local function refresh()
+local function refresh(hold_empty)
   local result = rex.call("session.list")
   local sessions = result and (result.sessions or result)
   if not sessions or #sessions == 0 then
-    render({},true)
+    if not hold_empty then render({},true) end
     return false
   end
   local rows, incomplete, unreadable, other = {}, false, 0, {}
@@ -253,7 +264,7 @@ local function refresh()
       end
     end
   end
-  render(rows,incomplete,unreadable,other)
+  if not hold_empty or #rows > 0 then render(rows,incomplete,unreadable,other) end
   return #rows > 0 and not incomplete and unreadable == 0
 end
 
@@ -268,7 +279,8 @@ local function schedule(delay)
   scheduled = true
   rex.after(delay,function()
     scheduled = false
-    if refresh() then
+    -- Skip provisional empty frames, but still show a genuinely empty server.
+    if refresh(attempt < 2 and not last_frame) then
       attempt = #retry_delays
     elseif attempt < #retry_delays then
       attempt = attempt + 1
