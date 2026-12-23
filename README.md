@@ -1,128 +1,193 @@
 # rex-agent-resume
 
-Return to the right coding conversation in each [Rex](https://www.superlogical.com/rex/docs/features/session-restore) pane after a server restart. Even if three panes share a working directory, Rex can associate each pane with a different conversation.
+Return to the right coding conversation in each [Rex](https://www.superlogical.com/rex/docs/features/session-restore) pane after a server restart. Even when multiple panes share a working directory, Rex tracks each pane’s conversation separately.
 
-**Preview · macOS · zsh · Python 3.9+**. No package manager, account, or network service required by the integration.
+**Preview · macOS · zsh · Python 3.9+ · MIT** — No package manager, account, network service, or telemetry required by this integration.
+
+## Supported agents
+
+Some agents report conversations to Rex natively; others use a lightweight local launcher installed by this tool.
+
+| Agent | Integration | How it works | Verification status |
+| --- | --- | --- | --- |
+| **Codex** | Native (default) · [2 opt-in modes](#codex-modes) | Uses [Codex’s native reporting](https://github.com/openai/codex/pull/66383). No wrapper needed by default. | Codex 0.179.0 emitted the right thread ID in isolated `--no-daemon` tests. |
+| **Antigravity CLI (`agy`)** | Managed launcher | Watches the conversation `.lock` file held by the running CLI. | Rex accepted a live record from the original launcher. |
+| **OpenCode 2** | Experimental launcher (opt-in) | Waits for the requested session ID to be created or viewed in the current project. | Stand-in process tests only. |
+| **fx** | Native (checked only) | Checks fx’s own `--resume` rule scoped to `~/.fx/sessions/v2`. | Rule verified with fx 0.0.20. |
+| **Pi** | Native (checked only) | Checks Pi’s version (`> 1.6.1`) and Rex’s `pi --session <uuid>` rule. | Verified with Pi 1.11.0; Rex recorded the saved session ID. |
+| **Claude Code** | Built into Rex | Use Rex’s own hook. No wrapper installed. | Handled by Rex. |
+
+> [!NOTE]
+> This repository packages those local launchers and native configuration checks for clean installation. Terminal integration tests pass, but a full reboot with the packaged version still needs verification.
 
 ## Quickstart
 
-In a Rex tab on macOS, run these commands from a zsh login shell. The default install checks Codex’s native resume rule and installs a launcher for Antigravity CLI (`agy`) if present. **Codex alone needs no wrapper.** For experimental OpenCode 2 support, [select agents explicitly](#installation-options) before installing.
+**Requirements:** macOS with Rex, a zsh login shell, `/usr/bin/python3`, and `/usr/sbin/lsof` (Apple’s Command Line Tools supply Python and the compiler used by the test suite).
+
+### 1. Clone the repository
+
+Run from a zsh login shell inside a Rex tab:
 
 ```sh
 git clone https://github.com/nhi-rocker/rex-agent-resume.git ~/rex-agent-resume &&
-cd ~/rex-agent-resume &&
-./rex-agent-resume install &&
-rex config check &&
-rex config reload
+cd ~/rex-agent-resume
 ```
 
-**Open a new Rex tab** and check the setup.
+*(Optional: run `./rex-agent-resume doctor` or `./rex-agent-resume install --dry-run` from the checkout to inspect your current setup or preview changes.)*
+
+### 2. Install or check your agents
+
+- **Default install** (checks Codex’s native rule and installs a launcher for `agy` if present):
+  ```sh
+  ./rex-agent-resume install &&
+  rex config check &&
+  rex config reload
+  ```
+- **Using Codex, `fx`, or `pi` only?** No wrapper is needed. Run a read-only check instead (omit any agent you do not use)—it fails if the CLI or Rex rule is missing and writes no files:
+  ```sh
+  ./rex-agent-resume install --agents codex fx pi
+  ```
+- **Want OpenCode 2 or another Codex mode?** See [Agent-specific options](#agent-specific-options) before installing.
+
+### 3. Check in a new Rex tab
+
+If installation added wrappers or a Rex rule, **open a new Rex tab** so your login shell picks up the updated `PATH`, then run:
 
 ```sh
 cd ~/rex-agent-resume
 ./rex-agent-resume doctor
 ```
 
-Start `codex` or `agy` as usual. If you only use Codex, you can skip installation and go straight to verification. Only new launches are tracked. [Verify a live conversation](#verify-before-restarting) before your first restart.
+Start your agent as usual. Only new launches are tracked.
 
-## Supported agents
+## Verify before restarting
 
-| Agent | How recovery works | Evidence |
-| --- | --- | --- |
-| Codex | Uses [Codex’s native reporting](https://github.com/openai/codex/pull/66383) by default. [Two opt-in modes](#codex-modes) cover other setups. | Codex 0.179.0 emitted the correct thread ID in isolated `--no-daemon` tests. |
-| Antigravity CLI (`agy`) | Reads the name of the conversation lock held by the running CLI. | Rex accepted a live record from the original launcher. |
-| OpenCode 2 | Waits for the requested ID to be created or viewed in the current project. | Experimental, opt-in. Tested with a stand-in process only. |
-| fx | Native. Checks fx’s own `--resume` rule scoped to its session directory. | Rule verified with fx 0.0.20. |
-| Pi | Native. Checks Pi’s version and Rex’s `pi --session <uuid>` rule. | Verified with Pi 1.11.0. Rex recorded the same session ID that Pi saved. |
-| Claude Code | Use Rex’s own hook. | No wrapper installed. |
+Confirm Rex recorded a live conversation before relying on restore after a restart:
 
-This repository packages those launchers for a clean installation. The packaged version has terminal integration tests. A full reboot with the packaged version still needs verification.
+1. In a new Rex tab, grab the pane’s block ID and confirm which binary resolves:
+   ```sh
+   echo "$REX_BLOCK"
+   command -v codex   # or agy, opencode, fx, pi
+   ```
+   Native agents should resolve to their normal executable; wrapped agents should resolve to `~/.local/share/rex-agent-resume/bin/<agent>`. Shell aliases and functions can take precedence.
+2. Start the agent normally, save a conversation (in Codex, run `/rename resume-test` to save without sending a prompt), and leave it open.
+3. From a **second tab**, check what Rex selected for that pane:
+   ```sh
+   cd ~/rex-agent-resume
+   ./rex-agent-resume status 'block:REPLACE_ME'
+   ```
 
-## Codex modes
+A passing status means Rex selected a trusted resume record. To inspect the exact recorded command and ID locally, run:
 
-Start with plain `codex` in a new Rex pane. Run `/rename resume-test` in a fresh conversation to save it without sending a prompt. [Check the live record](#verify-before-restarting) from another pane. If Rex selected the right conversation, you’re done.
+```sh
+rex block call -b 'block:REPLACE_ME' program_resume_records
+```
 
-| Mode | Install command | Launch command | Changes |
+> [!WARNING]
+> `program_resume_records` output can contain private command arguments. Do not post it publicly.
+
+**Keep in mind:**
+- A configured Rex rule alone does not prove a running program reported its conversation—always check a live pane.
+- A saved record is not a guarantee of recovery. Keep the original project directory and CLI installation intact.
+- Exiting an agent normally clears its record. Quitting the Rex Mac app can leave the Rex server running.
+
+## Agent-specific options
+
+### Codex modes
+
+Start with plain `codex` in a new Rex pane, save a conversation with `/rename resume-test`, and [check the live record](#verify-before-restarting) from another pane. If Rex selected the right conversation, you are done.
+
+| Mode | Install command | Launch command | What it changes |
 | --- | --- | --- | --- |
-| Native (default) | `./rex-agent-resume install --agents codex` | `codex` | Checks the CLI and Rex rule. Writes nothing. |
-| Native without the daemon | `./rex-agent-resume install --no-daemon` | `codex --no-daemon` | Adds a Rex rule to keep the flag and records it for uninstall. Leaves the CLI untouched. |
-| Compatibility | `./rex-agent-resume install --codex-mode compat` | `codex` | Installs a launcher that adds `--no-daemon` and monitors the open rollout file. |
+| **Native** (default) | `./rex-agent-resume install --agents codex` | `codex` | Checks the CLI and Rex rule. Writes nothing. |
+| **Native (`--no-daemon`)** | `./rex-agent-resume install --no-daemon` | `codex --no-daemon` | Adds `rex.set("resume.trust.codex.flags.--no-daemon", "keep")` to Rex and records it for uninstall. Leaves the CLI untouched. |
+| **Compatibility** | `./rex-agent-resume install --codex-mode compat` | `codex` | Installs a launcher that adds `--no-daemon` and monitors the open rollout file. |
 
-The second mode is useful when separate agent processes need their own pane environment. It adds `rex.set("resume.trust.codex.flags.--no-daemon", "keep")` to Rex. Plain `codex` still uses its usual settings. Use the compatibility launcher only if native reporting is unavailable. It reports a minimal resume command and cannot recreate arbitrary launch settings.
+- **When to use `--no-daemon`:** Useful when separate agent processes need their own pane environment. Plain `codex` keeps its normal settings.
+- **When to use `compat`:** Only if native reporting is unavailable. It reports a minimal resume command and cannot replay arbitrary launch settings.
+- **Combining agents:** Passing `--no-daemon` or `--codex-mode` without `--agents` selects only `codex` (disabling automatic `agy` detection). To include other agents, pass the full selection, for example:
+  ```sh
+  ./rex-agent-resume install --agents codex agy --codex-mode no-daemon
+  ```
+  After either opt-in install, run `rex config check && rex config reload` and open a new tab.
+- **`REX_BLOCK` and `shell_environment_policy`:** Pane identity and resume are separate. A project with `shell_environment_policy.inherit = "core"` can strip `REX_BLOCK` from shell commands while Codex still reports the right conversation. Passing a `-c` override to restore `REX_BLOCK` suppressed native reporting in our tests. This tool does not change your shell environment policy.
+- **Upgrading from an earlier release:** Reinstalling preserves an existing Codex wrapper as compatibility mode. To switch modes, uninstall first, then reinstall. The installer never removes hand-written launchers.
 
-After either opt-in install, run `rex config check && rex config reload` and open a new tab. To include other agents, pass the full selection, for example `./rex-agent-resume install --agents codex agy --codex-mode no-daemon`.
+### OpenCode 2 (experimental, opt-in)
 
-**Pane identity and resume are separate.** A project with `shell_environment_policy.inherit = "core"` can filter `REX_BLOCK` from shell commands while Codex still reports the correct conversation. Passing a `-c` override to restore that variable suppressed native reporting in our tests. This project does not change your shell environment policy.
+OpenCode is opt-in because passing `--session` changes how a bare launch behaves (it can create an empty session). To include it, select your agents explicitly instead of running bare `install`:
 
-**Upgrading from an earlier release?** Reinstalling preserves an existing Codex wrapper as compatibility mode. To switch modes, uninstall first, then reinstall with your desired selection. The installer does not remove hand-written launchers.
+```sh
+./rex-agent-resume install --agents codex agy opencode &&
+rex config check &&
+rex config reload
+```
 
-## Native fx and Pi support
+List only the agents you use, then open a new Rex tab so `~/.zlogin` updates `PATH`.
 
-Use `fx` and `pi` directly in Rex. No launcher is needed. `doctor` detects installed native agents. To check both explicitly, run the following from the checkout, omitting any agent you do not use.
+- **Version requirement:** Requires OpenCode 2 with support for creating a session from a supplied ID.
+- **How detection works:** The monitor reads the local OpenCode 2 SQLite store in read-only mode (`OPENCODE_DB` if set, otherwise `$XDG_DATA_HOME/opencode/opencode.db`, defaulting to `~/.local/share/opencode/opencode.db`).
+- **Caveats:**
+  - A matching root session must be created or viewed since launch. If the schema differs or OpenCode does not record the view, no report is sent.
+  - Detection cannot prove which pane viewed an existing session shared by multiple processes.
+  - Switching conversations inside OpenCode keeps the launch conversation ID. Relaunch with the desired ID before relying on restore.
+
+### Native `fx` and `pi`
+
+Use `fx` and `pi` directly in Rex—no launcher is needed. `doctor` detects them automatically. To verify them explicitly without changing any files (omit any agent you do not use):
 
 ```sh
 ./rex-agent-resume install --agents fx pi
 ```
 
-This checks the CLIs and Rex configuration without changing files. You can also include these names alongside managed agents. If a requested native check fails, installation stops before writing anything.
+You can also include `fx` and `pi` alongside managed agents; if a requested native check fails, installation stops before writing anything. Native CLIs should resolve to their normal executables.
 
-- **fx** manages its own `fx.lua`. The check recognizes the bare command or installed executable path with a rule limited to `~/.fx/sessions/v2`. If missing, check fx’s `rex_resume_rule` setting and confirm Rex loads the rule.
-- **Pi** must be [newer than 1.6.1](https://www.superlogical.com/rex/docs/features/session-restore). The check runs `pi --version` and looks for the UUID rule in Rex’s configuration.
+- **fx:** Manages its own `fx.lua`. The check looks for the bare command or installed executable path with a rule limited to `~/.fx/sessions/v2`. If missing, check fx’s `rex_resume_rule` setting and confirm Rex loads the rule.
+- **Pi:** Requires Pi [newer than 1.6.1](https://www.superlogical.com/rex/docs/features/session-restore). The check runs `pi --version` and verifies the UUID rule in Rex’s configuration.
 
-A configured rule alone cannot confirm that a running program has reported its conversation. [Check a live pane](#verify-before-restarting) to verify that step. Native CLIs should resolve to their normal executables.
+## Diagnostics (`doctor`)
 
-## Installation options
+Run `./rex-agent-resume doctor` from a Rex login shell to check installed launchers, underlying executables, and expected Rex trust rules.
 
-Use a Mac with Rex, a zsh login shell, `/usr/bin/python3`, and `/usr/sbin/lsof`. Apple’s Command Line Tools supply Python and the compiler used by the tests. To preview changes before installing, run these commands from the checkout.
+- `./rex-agent-resume doctor --verbose` — shows resolved executable paths, script launcher warnings, and the full `rex config check` report.
+- `NO_COLOR=1` — keeps status checkmarks without ANSI colors. Piped or redirected output uses plain text automatically.
+- **Pre-install native detection:** Before anything is installed, `doctor` only checks native CLIs already visible on `PATH` (and skips `fx` unless `~/.fx` or an `fx --resume` rule already exists). Use `./rex-agent-resume install --agents <agent>` for a strict read-only check.
+- **Exit status:** Exits nonzero if run outside a direct Rex pane, if the OSC 7577 token or required tools are missing, if an installed launcher or its underlying executable is unavailable, if a managed file is missing or locally modified, or if an expected rule is missing, unreadable, or customized beyond recognition.
 
-```sh
-./rex-agent-resume doctor
-./rex-agent-resume install --dry-run
-```
+## How it works and what it changes
 
-Run `doctor` from a Rex login shell. The summary checks each installed launcher and its expected resume command against Rex’s configured rules. Set `NO_COLOR=1` to keep checkmarks without color. Redirected output uses plain text. Use `doctor --verbose` for executable paths, script launcher warnings, and the full Rex configuration report. It exits nonzero outside a direct Rex pane, if the token or required tools are missing, if an installed launcher or underlying executable is unavailable, or if the expected rule is missing, customized beyond recognition, or unreadable.
+### Files modified
 
-To include OpenCode 2, replace `./rex-agent-resume install` in the quickstart with the command below. List only the agents you use.
+Native-only checks (`codex` default, `fx`, `pi`) write no files. When installing wrappers or Codex `--no-daemon` mode, `install` writes:
+- `~/.local/share/rex-agent-resume/` — an `install.json` manifest (recording installed block text and file hashes for clean upgrades and uninstalls), plus `runtime.py` and short launchers under `bin/` for wrapped agents.
+- `~/.zlogin` — a marked block that prepends the launcher directory to `PATH` only inside Rex panes (for wrapped agents).
+- `~/.config/rex/init.lua` — a UUID-only resume rule for `agy` and/or a `--no-daemon` keep rule when using Codex `--no-daemon` mode.
 
-```sh
-./rex-agent-resume install --agents codex agy opencode
-```
+The installer respects `ZDOTDIR`, `XDG_CONFIG_HOME`, and `REX_CONFIG`, and refuses to overwrite conflicting rules, locally edited managed blocks, or symlinked target files. Review any existing custom wrappers before installing.
 
-OpenCode is opt-in because passing `--session` changes how a bare launch starts. It can create an empty session. Use OpenCode 2 with support for creating a session from a supplied ID. The monitor checks the local OpenCode 2 SQLite store in read-only mode. It uses `OPENCODE_DB` when set, otherwise `$XDG_DATA_HOME/opencode/opencode.db` (default `~/.local/share/opencode/opencode.db`). A matching root session must be created or viewed since launch. If the schema differs or the CLI does not record the view, no report is sent. This check cannot prove which pane viewed an existing session shared by multiple processes. If you switch conversations inside OpenCode, the saved ID still refers to the launch conversation. Relaunch with the desired ID before relying on restore.
+### Runtime behavior
 
-## Verify before restarting
+- When a wrapped agent launches, a double-forked helper runs detached (so the agent owns no child process) and uses macOS `kqueue` to watch the agent PID for exit.
+- For Codex compatibility mode and `agy`, the helper polls only the local agent PID with `lsof` until the agent exits. For OpenCode, it checks the SQLite database, sends at most one report, and exits immediately afterward.
+- The helper writes an [OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume) report to the pane; Rex stores the resume record.
+- Nothing writes conversation history, stores the terminal token, or sends telemetry.
 
-1. In the new tab, run `echo "$REX_BLOCK"` and save the block ID. Check `command -v codex` or your chosen agent. For native Codex it should resolve to your usual executable. For wrapped agents it should resolve to the installed launcher. Shell aliases and functions may take precedence.
-2. Start the agent normally. Save a conversation (use `/rename` in Codex). Leave it open.
-3. From a second tab, run the following with that block ID.
+## Scope and limitations
 
-```sh
-cd ~/rex-agent-resume
-./rex-agent-resume status 'block:REPLACE_ME'
-```
+- **Direct Rex panes only:** Launchers skip tracking inside `tmux` and GNU Screen.
+- **New interactive launches only:** Already-running panes are untouched, and old commands are not replayed at login.
+- **PID ownership:** Codex compatibility and `agy` discovery follow the launch PID. Symlinks and `exec` shims work when the resulting process holds the session file; wrappers that spawn a separate process to hold that file are unsupported (`doctor --verbose` warns on script launchers—prefer a direct executable).
+- **Supported command forms:**
+  - **Codex (`compat`):** Bare launches, a single multiword prompt, `resume`, and `fork` (injects `--no-daemon`; CLIs without that flag need an upgrade or removal of this integration).
+  - **agy:** Bare launches, `-c` / `--continue`, or a single option from `-i`, `--prompt-interactive`, `-r`, `--resume`, or `--conversation` (including `--flag=value` forms). The presence directory must be in its default location.
+  - **OpenCode:** Bare launches and a standalone `-s ID`, `--session ID`, or `--session=ID`. Does not infer an ID from the last conversation used in a directory.
+  - **All other forms pass through untouched and untracked** (no resume helper is started)—for example, combining flags or passing extra model/permission flags to wrapped `agy` or `opencode`, or passing leading flags or a single-word prompt to Codex `compat`.
+- **Minimal resume commands:** When a wrapped launch is tracked, the reported resume command contains only the program, resume flag, and session ID. Original prompts and trailing arguments (such as extra flags after `codex resume` or `codex fork`) are not replayed.
+- **Ambiguous detection:** If a single session cannot be uniquely identified, no new report is sent and a previous record may remain selected. Confirm the ID after switching sessions.
 
-A successful status means Rex selected a trusted record. If needed, inspect `rex block call -b 'block:REPLACE_ME' program_resume_records` locally to compare the command and ID. This output can include private arguments. Do not post it publicly.
+## Update or uninstall
 
-A record is not a guarantee of successful recovery. Keep the original project directory and CLI installation available. Exiting the agent normally clears the record. Quitting the Mac app can leave the Rex server running.
-
-## Scope and limits
-
-- Launch directly in Rex. The launchers skip tracking under tmux and GNU Screen.
-- Codex compatibility and agy discovery follow the launch PID. Symlinks and shims that use `exec` work when the resulting process holds the session file. A launcher that spawns another process to hold that file is unsupported. `doctor --verbose` warns about script launchers. Use a direct executable when available.
-- Only new interactive launches in Rex are eligible. Already running panes are left alone. There is no login-time replay of old commands.
-- The Codex compatibility launcher uses `--no-daemon` so the pane owns its rollout. Bare launches, multiword prompts, `resume`, and `fork` are supported. A CLI without that flag needs an upgrade or removal of this integration.
-- agy supports bare launches, `-i`, `--prompt-interactive`, `--continue`, and explicit conversation arguments, including `--conversation=ID` and `--prompt-interactive=TEXT`. The presence directory must be in its default location.
-- OpenCode supports bare launches and an explicit `-s ID`, `--session ID`, or `--session=ID`. It does not infer an ID from the last conversation used in a directory.
-- Other command forms pass through. Wrapper-generated resume commands contain only the program, resume flag and ID. Launch prompts, model overrides, permission flags, and other original arguments are not replayed.
-- If detection is ambiguous, the monitor sends no new report. A previous record may remain selected. Confirm the ID after switching sessions.
-
-## What changes
-
-For wrapped agents, the installer copies a Python runtime and short launchers into `~/.local/share/rex-agent-resume/`. It appends a marked block to `.zlogin` that prepends the launcher directory only in Rex. For agy it adds a UUID-only rule to Rex’s `init.lua`. It respects `ZDOTDIR`, `XDG_CONFIG_HOME` and `REX_CONFIG`. It records the installed block text and file hashes for upgrades. It refuses conflicting rules, edited managed blocks and symlinked target files. Existing wrappers should be reviewed before installing.
-
-A detached helper uses macOS kqueue to watch for process exit. It polls only the local agent PID with `lsof` for Codex compatibility mode and agy. OpenCode sends at most one report after the database check. The helper writes [OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume) to the pane and exits when its parent exits. Rex stores the resume record. The integration does not write conversation history, store the terminal token, or send telemetry.
-
-## Remove or update
+To refresh the same agent selection after pulling updates, re-run `./rex-agent-resume install`. To change your agent selection or Codex mode, uninstall first.
 
 ```sh
 ./rex-agent-resume uninstall --dry-run
@@ -131,6 +196,8 @@ rex config check
 rex config reload
 ```
 
-Open a new login shell afterward. Re-run `install` from an updated checkout to refresh the same agents. To change the selection, uninstall first. If a managed file was edited, review the difference before undoing your edits. Uninstall preserves unrelated configuration and agent histories.
+Open a new login shell afterward. Uninstall preserves unrelated configuration and agent histories. If a managed file was edited locally, review the diff before reverting your edits.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for local tests and the manual release checklist.
+---
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local tests and the manual release checklist. Licensed under [MIT](LICENSE).
