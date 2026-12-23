@@ -42,14 +42,14 @@ Some agents report conversations to Rex natively. Others use a local launcher in
 | Agent | Integration | How it works | Verification status |
 | --- | --- | --- | --- |
 | **Codex** | Native (default) · [2 opt-in modes](#codex-modes) | Uses [Codex’s native reporting](https://github.com/openai/codex/pull/66383). No wrapper needed by default. | Codex 0.179.0 emitted the right thread ID in isolated `--no-daemon` tests. |
-| **Antigravity CLI (`agy`)** | Managed launcher | Watches the conversation `.lock` file held by the running CLI. | Rex accepted a live record from the original launcher. |
-| **OpenCode 2** | Experimental launcher (opt-in) | Waits for the requested session ID to be created or viewed in the current project. | Stand-in process tests only. |
+| **Antigravity CLI (`agy`)** | Managed launcher | Watches the conversation `.lock` file held by the running CLI. | With the original local launcher, Rex selected a trusted record after an existing conversation was resumed. |
+| **OpenCode 2** | Experimental launcher (opt-in) | Waits for the requested session ID to be created or viewed in the current project. | With the original local launcher, Rex recorded the correct session ID and working directory for a resumed conversation. |
 | **fx** | Native (checked only) | Checks fx’s own `--resume` rule scoped to `~/.fx/sessions/v2`. | Rule verified with fx 0.0.20. |
 | **Pi** | Native (checked only) | Checks Pi’s version (`> 1.6.1`) and Rex’s `pi --session <uuid>` rule. | Verified with Pi 1.11.0; Rex recorded the saved session ID. |
 | **Claude Code** | Built into Rex | Use Rex’s own hook. No wrapper installed. | Handled by Rex. |
 
 > [!NOTE]
-> This repository packages those local launchers and native configuration checks for clean installation. Terminal integration tests pass, but a full reboot with the packaged version still needs verification.
+> The live agy and OpenCode checks used the original local launchers. The packaged launchers passed terminal tests with stand-in processes. Live registration with the packaged launchers and recovery after a full reboot remain unverified.
 
 ## Optional launcher setup
 
