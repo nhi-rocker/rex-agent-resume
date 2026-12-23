@@ -131,6 +131,27 @@ class Configuration(Sandbox):
             ):
                 self.assertNotIn(hidden, summary)
 
+    def test_doctor_terminal_colors_and_plain_output(self):
+        class Terminal(io.StringIO):
+            encoding = "utf-8"
+
+            def isatty(self):
+                return True
+
+        os.environ.update(REX_BLOCK="block:test", TERM="xterm-256color")
+        with redirect_stdout(Terminal()) as styled:
+            self.assertEqual(manage.doctor(), 1)
+        self.assertIn("\x1b[32m✓", styled.getvalue())
+        self.assertIn("\x1b[31m✗", styled.getvalue())
+        self.assertIn("Needs attention", styled.getvalue())
+        with patch.dict(os.environ, NO_COLOR="1"), redirect_stdout(Terminal()) as plain:
+            manage.doctor()
+        self.assertIn("✓ Rex pane", plain.getvalue())
+        self.assertNotIn("\x1b", plain.getvalue())
+        with redirect_stdout(io.StringIO()) as piped:
+            manage.doctor()
+        self.assertTrue(piped.getvalue().isascii())
+
 
 class Discovery(Sandbox):
     def test_aliased_directories(self):

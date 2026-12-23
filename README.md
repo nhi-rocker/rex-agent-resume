@@ -24,7 +24,7 @@ Use a Mac with Rex, a zsh login shell, `/usr/bin/python3`, and `/usr/sbin/lsof`.
 rex config check
 ```
 
-Run `doctor` from a Rex login shell. The summary checks each installed launcher and its expected resume command against Rex’s configured rules. Use `doctor --verbose` for executable paths, script launcher warnings, and the full Rex configuration report. It exits nonzero outside a direct Rex pane, if the token or required tools are missing, if an installed launcher or underlying executable is unavailable, or if the expected rule is missing, customized beyond recognition, or unreadable.
+Run `doctor` from a Rex login shell. The summary checks each installed launcher and its expected resume command against Rex’s configured rules. Set `NO_COLOR=1` to keep checkmarks without color. Redirected output uses plain text. Use `doctor --verbose` for executable paths, script launcher warnings, and the full Rex configuration report. It exits nonzero outside a direct Rex pane, if the token or required tools are missing, if an installed launcher or underlying executable is unavailable, or if the expected rule is missing, customized beyond recognition, or unreadable.
 
 If the check succeeds, run `rex config reload` and open **a new Rex tab**. The default install detects Codex and agy on PATH. To select integrations explicitly, use this in place of the default install.
 

@@ -244,6 +244,22 @@ def configure(remove, agents, dry):
 
 
 def doctor(verbose=False):
+    terminal = sys.stdout.isatty() and os.getenv("TERM") != "dumb"
+    color = terminal and "NO_COLOR" not in os.environ
+    unicode = terminal and (sys.stdout.encoding or "").lower() in ("utf-8", "utf8")
+
+    def style(text, code):
+        return f"\033[{code}m{text}\033[0m" if color else text
+
+    def mark(ok):
+        if ok is None:
+            return style("–" if unicode else "-", "33")
+        if ok:
+            return style("✓" if unicode else "+", "32")
+        return style("✗" if unicode else "x", "31")
+
+    arrow = style("→" if unicode else ">", "36")
+
     root, login, config = paths()
     manifest = root / "install.json"
     installed = json.loads(manifest.read_bytes()) if manifest.exists() else {}
@@ -307,13 +323,20 @@ def doctor(verbose=False):
         details.append(f"{app}: {real or 'missing'}")
         if app not in agents:
             if not agents:
-                rows.append((app, "CLI found" if real else "CLI not found"))
+                rows.append(
+                    (
+                        app,
+                        mark(True if real else None)
+                        + (" CLI found" if real else " CLI not found"),
+                    )
+                )
             continue
         active = shutil.which(app) == str(wrapper) and wrapper.is_file()
+        available = active and bool(real) and os.path.realpath(real) != str(wrapper)
         if not active:
             launcher = "launcher inactive"
             problems.append(f"Check command -v {app} in a new Rex tab.")
-        elif not real or os.path.realpath(real) == str(wrapper):
+        elif not available:
             launcher = "CLI missing"
             problems.append(f"Install {app} or add it to PATH.")
         else:
@@ -330,29 +353,33 @@ def doctor(verbose=False):
         else:
             trust = "rule missing or customized"
             problems.append(f"Check the resume rule for {app} with rex config check.")
-        rows.append((app, f"{launcher:<18} {trust}"))
+        trusted = None if rules is None else expected[app] in rules
+        rows.append((app, f"{mark(available)} {launcher:<19} {mark(trusted)} {trust}"))
     for name, expected_hash in installed.get("hashes", {}).items():
         file = root / name
         if not file.is_file() or digest(file.read_bytes()) != expected_hash:
             problems.append(f"Review missing or modified file {name}.")
 
-    print(f"Rex Agent Resume  ·  {mode}")
+    title = style("Rex Agent Resume", "1;36")
+    separator = "·" if unicode else "-"
+    print(f"{title}  {separator}  {style(mode, '2')}")
     print(
-        f"Rex pane {'detected' if pane else 'missing'}  ·  OSC 7577 {'available' if token else 'unavailable'}"
+        f"{mark(pane)} Rex pane {'detected' if pane else 'missing'}    "
+        f"{mark(token)} OSC 7577 {'available' if token else 'unavailable'}"
     )
     print()
     for app, label in rows:
-        print(f"  {app:<10} {label}")
+        print(f"  {style(app.ljust(10), '1')} {label}")
     print()
     if problems:
+        print(style("! Needs attention", "1;33"))
         for problem in problems:
-            print(f"! {problem}")
+            print(f"  {arrow} {problem}")
     elif not agents:
-        print("Next: ./rex-agent-resume install --dry-run")
+        print(f"{arrow} ./rex-agent-resume install --dry-run")
     else:
-        print(
-            "Checks passed. Verify a live pane with ./rex-agent-resume status <block-id>."
-        )
+        print(f"{mark(True)} {style('Checks passed', '1;32')}")
+        print(f"{arrow} Verify a live pane with ./rex-agent-resume status <block-id>")
     if verbose:
         print("\n" + "\n".join(details))
         if tools["rex"]:
