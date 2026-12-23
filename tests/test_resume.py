@@ -22,7 +22,11 @@ class Sandbox(unittest.TestCase):
         self.home = Path(tmp.name).resolve()
         env = patch.dict(
             os.environ,
-            {"HOME": str(self.home), "PATH": "/usr/bin:/bin:/usr/sbin"},
+            {
+                "HOME": str(self.home),
+                "TMPDIR": str(self.home),
+                "PATH": "/usr/bin:/bin:/usr/sbin",
+            },
             clear=True,
         )
         env.start()
@@ -104,6 +108,9 @@ class Install(Sandbox):
             self.configure()
         self.assertFalse(self.login.exists())
         self.assertFalse((self.root / "bin/agy").exists())
+        self.assertFalse(self.root.exists())
+        self.configure()
+        self.assertTrue((self.root / "bin/agy").exists())
 
     def test_status_does_not_print_argument_values(self):
         raw = json.dumps(

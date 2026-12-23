@@ -6,7 +6,6 @@ import json
 import os
 import pty
 import re
-import shutil
 import subprocess
 import sys
 import unittest
@@ -40,27 +39,47 @@ class Terminal(Sandbox):
         source = self.home / "stub.c"
         source.write_text("""
 #include <fcntl.h>
+#include <sqlite3.h>
+#include <sys/wait.h>
+#include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 int main(int argc, char **argv) {
     if (open(getenv("FIXTURE"), O_RDONLY) < 0) return 2;
     for (int i=1;i<argc;i++) puts(argv[i]);
-    sleep(6);
+    // The agent must never inherit an unreaped monitor or lose it to Ctrl-C.
+    if (waitpid(-1, NULL, WNOHANG) != -1 || errno != ECHILD) return 3;
+    signal(SIGINT, SIG_IGN);
+    kill(0, SIGINT);
+    if (argc==3) {
+        sqlite3 *db;
+        if (sqlite3_open("fixture.db", &db)) return 4;
+        char *sql=sqlite3_mprintf(
+          "CREATE TABLE session_v2(id,directory,parent_id,time_archived,time_created,time_viewed,time_updated);"
+          "INSERT INTO session_v2 VALUES(%Q,%Q,NULL,NULL,9999999999999,NULL,NULL);",argv[2],getenv("HOME"));
+        if (sqlite3_exec(db,sql,NULL,NULL,NULL)) return 5;
+        sqlite3_free(sql);
+        sqlite3_close(db);
+    }
+    sleep(5);
     return 0;
 }
 """)
         subprocess.run(
-            ["/usr/bin/cc", str(source), "-o", str(self.home / "stub")], check=True
+            ["/usr/bin/cc", str(source), "-lsqlite3", "-o", str(self.home / "stub")],
+            check=True,
         )
         os.environ.update(
             PATH=f"{bindir}:{self.home}:/usr/bin:/bin",
             REX_BLOCK="block:fixture",
             OSC7577_TOKEN="fixture",
+            OPENCODE_DB=str(self.home / "fixture.db"),
         )
         children = []
         for app in ["codex", "agy", "opencode"]:
-            shutil.copy(self.home / "stub", self.home / app)
+            (self.home / app).symlink_to(self.home / "stub")
             sid = str(uuid.uuid4())
             file = (
                 self.home / ".codex/sessions" / f"rollout-{sid}.jsonl"
@@ -114,3 +133,54 @@ int main(int argc, char **argv) {
                     for x in body.split(b"argv=")[1].split(b",")
                 ]
                 self.assertEqual(args, [app, flags[app], sid])
+
+    def test_non_session_leader_exit_releases_terminal(self):
+        # A shell normally owns the terminal. No SIGHUP should be needed to
+        # release the monitor's copy of the slave descriptor.
+        import select
+
+        self.configure()
+        sid = str(uuid.uuid4())
+        lock = self.home / ".gemini/antigravity-cli/presence" / (sid + ".lock")
+        lock.parent.mkdir(parents=True)
+        lock.touch()
+        stub = self.home / "agy"
+        stub.write_text('#!/bin/sh\nexec 8<"$LOCK"\nread answer\n')
+        stub.chmod(0o700)
+        env = dict(
+            os.environ,
+            PATH=f"{self.root}/bin:{self.home}:/bin:/usr/bin",
+            REX_BLOCK="block:test",
+            OSC7577_TOKEN="fixture",
+            LOCK=str(lock),
+        )
+        master, slave = pty.openpty()
+        try:
+            with subprocess.Popen(
+                ["agy"], stdin=slave, stdout=slave, stderr=subprocess.DEVNULL, env=env
+            ) as child:
+                os.close(slave)
+                slave = None
+                try:
+                    self.assertTrue(select.select([master], [], [], 7)[0])
+                    self.assertIn(b"7577;", os.read(master, 4096))
+                finally:
+                    os.write(master, b"done\n")
+                    child.wait(timeout=3)
+                # Drop the echoed line and wait for EOF, rather than sleeping 12s.
+                for _ in range(3):
+                    self.assertTrue(select.select([master], [], [], 1)[0])
+                    try:
+                        if not os.read(master, 4096):
+                            break
+                    except OSError as exc:
+                        import errno
+
+                        self.assertEqual(exc.errno, errno.EIO)
+                        break
+                else:
+                    self.fail("terminal still open")
+        finally:
+            if slave is not None:
+                os.close(slave)
+            os.close(master)

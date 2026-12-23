@@ -1,2 +1,2 @@
 #!/bin/zsh -f
-exec /usr/bin/python3 -I "${0:a:h}/manage.py" "$@"
+exec /usr/bin/python3 -I "${0:A:h}/manage.py" "$@"

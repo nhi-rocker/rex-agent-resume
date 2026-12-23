@@ -8,7 +8,7 @@ Return to the right coding conversation in each [Rex](https://www.superlogical.c
 | --- | --- | --- |
 | Codex | Reads the session metadata at the start of the CLI process’s open rollout file. Ignores subagents. | The original integration survived a macOS update. |
 | Antigravity CLI (`agy`) | Reads the name of the conversation lock held by the running CLI. | Rex accepted a live record from the original launcher. |
-| OpenCode 2 | Passes a new ID to a bare launch, or uses an explicit `--session` ID. | Experimental, opt-in. Tested with a stand-in process only. |
+| OpenCode 2 | Waits for the requested ID to be created or viewed in the current project. | Experimental, opt-in. Tested with a stand-in process only. |
 | Claude Code | Use Rex’s own hook. | No wrapper installed. |
 
 This repository packages those launchers for a clean installation. The packaged version has terminal integration tests. A full reboot with the packaged version still needs verification.
@@ -24,13 +24,15 @@ Use a Mac with Rex, a zsh login shell, `/usr/bin/python3`, and `/usr/sbin/lsof`.
 rex config check
 ```
 
+Run `doctor` from a Rex login shell. It exits nonzero outside a direct Rex pane, if the token or required tools are missing, if an installed launcher or underlying executable is unavailable, or if the Rex config check fails.
+
 If the check succeeds, run `rex config reload` and open **a new Rex tab**. The default install detects Codex and agy on PATH. To select integrations explicitly, use this in place of the default install.
 
 ```sh
 ./rex-agent-resume install --agents codex agy opencode
 ```
 
-OpenCode is opt-in because passing `--session` changes how a bare launch starts. It can create an empty session. Use OpenCode 2 with support for creating a session from a supplied ID. If you switch conversations inside OpenCode, the saved ID still refers to the launch conversation. Relaunch with the desired ID before relying on restore.
+OpenCode is opt-in because passing `--session` changes how a bare launch starts. It can create an empty session. Use OpenCode 2 with support for creating a session from a supplied ID. The monitor checks the local OpenCode 2 SQLite store in read-only mode. It uses `OPENCODE_DB` when set, otherwise `$XDG_DATA_HOME/opencode/opencode.db` (default `~/.local/share/opencode/opencode.db`). A matching root session must be created or viewed since launch. If the schema differs or the CLI does not record the view, no report is sent. This check cannot prove which pane viewed an existing session shared by multiple processes. If you switch conversations inside OpenCode, the saved ID still refers to the launch conversation. Relaunch with the desired ID before relying on restore.
 
 ## Verify before restarting
 
@@ -48,18 +50,20 @@ A record is not a guarantee of successful recovery. Keep the original project di
 
 ## Scope and limits
 
+- Launch directly in Rex. The launchers skip tracking under tmux and GNU Screen.
+- Codex and agy discovery follows the launch PID. Symlinks and shims that use `exec` work when the resulting process holds the session file. A launcher that spawns another process to hold that file is unsupported. `doctor` warns about script launchers. Use a direct executable when available.
 - Only new interactive launches in Rex are eligible. Already running panes are left alone. There is no login-time replay of old commands.
 - Codex uses `--no-daemon` so the pane owns its rollout. Bare launches, multiword prompts, `resume`, and `fork` are supported. A CLI without that flag needs an upgrade or removal of this integration.
-- agy supports bare launches, `-i`, `--prompt-interactive`, `--continue`, and explicit conversation arguments. The presence directory must be in its default location.
+- agy supports bare launches, `-i`, `--prompt-interactive`, `--continue`, and explicit conversation arguments, including `--conversation=ID` and `--prompt-interactive=TEXT`. The presence directory must be in its default location.
 - OpenCode supports bare launches and an explicit `-s ID`, `--session ID`, or `--session=ID`. It does not infer an ID from the last conversation used in a directory.
 - Other command forms pass through. Resume commands contain only the program, resume flag and ID. Launch prompts, model overrides, permission flags, and other original arguments are not replayed.
 - If detection is ambiguous, the monitor sends no new report. A previous record may remain selected. Confirm the ID after switching sessions.
 
 ## What changes
 
-The installer copies a Python runtime and short launchers into `~/.local/share/rex-agent-resume/`. It appends a marked block to `.zlogin` that prepends the launcher directory only in Rex. For agy it adds a UUID-only rule to Rex’s `init.lua`. It respects `ZDOTDIR`, `XDG_CONFIG_HOME` and `REX_CONFIG`. It refuses conflicting rules, edited managed blocks and symlinked target files. Existing wrappers should be reviewed before installing.
+The installer copies a Python runtime and short launchers into `~/.local/share/rex-agent-resume/`. It appends a marked block to `.zlogin` that prepends the launcher directory only in Rex. For agy it adds a UUID-only rule to Rex’s `init.lua`. It respects `ZDOTDIR`, `XDG_CONFIG_HOME` and `REX_CONFIG`. It records the installed block text and file hashes for upgrades. It refuses conflicting rules, edited managed blocks and symlinked target files. Existing wrappers should be reviewed before installing.
 
-A helper polls only the local agent PID with `lsof` for Codex and agy. OpenCode sends one report. The helper writes [OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume) to the pane and exits when its parent exits. Rex stores the resume record. The integration does not write conversation history, store the terminal token, or send telemetry.
+A detached helper uses macOS kqueue to watch for process exit. It polls only the local agent PID with `lsof` for Codex and agy. OpenCode sends at most one report after the database check. The helper writes [OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume) to the pane and exits when its parent exits. Rex stores the resume record. The integration does not write conversation history, store the terminal token, or send telemetry.
 
 ## Remove or update
 

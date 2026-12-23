@@ -6,7 +6,7 @@ Run the suite from the repository root on macOS.
 /usr/bin/python3 -m unittest discover -s tests -v
 ```
 
-The suite uses temporary home directories. Its terminal test compiles a small stand-in for each agent, opens three pseudo-terminals, and checks the exact owner PID, session ID and authentication bytes. It makes no model calls. Optional style checks are `ruff check .` and `ruff format --check .`.
+The suite uses temporary home directories. Its terminal test compiles a small stand-in for each agent, opens three pseudo-terminals, and checks the exact owner PID, session ID and authentication bytes. The stubs run through symlinks, check that the agent inherited no child, and simulate interrupt delivery. A separate test checks terminal cleanup when the agent does not own the terminal session. The suite makes no model calls. Optional style checks are `ruff check .` and `ruff format --check .`.
 
 ## Before proposing a change
 

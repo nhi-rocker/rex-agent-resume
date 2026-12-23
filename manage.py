@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+from contextlib import suppress
 import subprocess
 import sys
 import tempfile
@@ -19,7 +20,7 @@ RULE = 'rex.set("resume.trust.agy", { command = { "agy", "--conversation", rex.m
 
 
 def section(body, comment):
-    return f"\n{comment} >>> rex-agent-resume >>>\n{body}\n{comment} <<< rex-agent-resume <<<\n".encode()
+    return f"{comment} >>> rex-agent-resume >>>\n{body}\n{comment} <<< rex-agent-resume <<<\n".encode()
 
 
 def paths():
@@ -36,7 +37,7 @@ def paths():
 
 
 def write(path, data, mode):
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as stream:
@@ -63,6 +64,7 @@ def apply(changes, dry):
     if dry:
         return
     done = []
+    made = []
     try:
         for path, (before, mode) in old.items():
             if (
@@ -74,6 +76,10 @@ def apply(changes, dry):
             if data is None:
                 path.unlink()
             else:
+                for directory in reversed(path.parents):
+                    if not directory.exists():
+                        directory.mkdir(mode=0o700)
+                        made.append(directory)
                 write(path, data, mode)
             done.append(path)
     except BaseException:
@@ -83,7 +89,55 @@ def apply(changes, dry):
                 path.unlink(missing_ok=True)
             else:
                 write(path, data, mode)
+        for directory in reversed(made):
+            with suppress(OSError):
+                directory.rmdir()
         raise
+
+
+def update_section(path, orig, block, previous, remove):
+    """Keep a separator only where needed, and validate the previously installed body."""
+    key = str(path)
+    lines = block.splitlines(keepends=True)
+    start, end = lines[0], lines[-1]
+    if b">>> rex-agent-resume" in orig or b"<<< rex-agent-resume" in orig:
+        if not previous or orig.count(start) != 1 or orig.count(end) != 1:
+            raise ValueError(f"Unmanaged or duplicate section in {path}")
+        prefix, _, rest = orig.partition(start)
+        body, marker, suffix = rest.partition(end)
+        existing = start + body + marker
+        # v1 had fixed sections and always inserted a leading newline.
+        old = previous.get("sections", {}).get(key)
+        expected = old["body"].encode() if old else block
+        if (
+            not marker
+            or existing != expected
+            or (prefix and not prefix.endswith(b"\n"))
+        ):
+            raise ValueError(f"Modified installation block in {path}")
+        if old:
+            # Remove only the separator we added and only if the prefix hasn't changed.
+            if (
+                old["separator"]
+                and prefix.endswith(b"\n")
+                and digest(prefix[:-1]) == old["prefix"]
+            ):
+                prefix = prefix[:-1]
+        elif prefix.endswith(b"\n"):
+            prefix = prefix[:-1]
+    else:
+        if remove:
+            return orig, None
+        prefix, suffix = orig, b""
+    sep = b"\n" if prefix and not prefix.endswith(b"\n") else b""
+    if remove:
+        return prefix + (sep if suffix else b"") + suffix, None
+    metadata = dict(body=block.decode(), separator=bool(sep), prefix=digest(prefix))
+    return prefix + sep + block + suffix, metadata
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 def configure(remove, agents, dry):
@@ -109,8 +163,12 @@ def configure(remove, agents, dry):
         print("No installation found.")
         return
     else:
-        if root.exists() and any(root.iterdir()):
-            raise ValueError(f"Unmanaged directory: {root}")
+        # A failed pre-manifest install in the initial release could leave
+        # an empty bin directory. Never adopt a directory containing files.
+        if root.exists():
+            for entry in root.iterdir():
+                if entry != root / "bin" or not entry.is_dir() or any(entry.iterdir()):
+                    raise ValueError(f"Unmanaged directory: {root}")
         agents = agents or [a for a in ("codex", "agy") if shutil.which(a)]
         if not agents:
             raise ValueError(
@@ -121,11 +179,8 @@ def configure(remove, agents, dry):
         raise ValueError("Unknown agent in manifest")
     managed = {root / "runtime.py": ((SOURCE / "runtime.py").read_bytes(), 0o600)}
     for app in agents:
-        text = f'#!/bin/zsh -f\nexec /usr/bin/python3 -I "${{0:a:h:h}}/runtime.py" {app} "$@"\n'
+        text = f'#!/bin/zsh -f\nexec /usr/bin/python3 -I "${{0:A:h:h}}/runtime.py" {app} "$@"\n'
         managed[root / "bin" / app] = (text.encode(), 0o700)
-
-    def digest(data):
-        return hashlib.sha256(data).hexdigest()
 
     hashes = {
         str(p.relative_to(root)): digest(data) for p, (data, _) in managed.items()
@@ -145,19 +200,12 @@ def configure(remove, agents, dry):
     sections = [(login, section(SHELL, "#"))]
     if "agy" in agents:
         sections.append((config, section(RULE, "--")))
+    installed_sections = {}
     for path, block in sections:
         orig = path.read_bytes() if path.exists() else b""
         if not previous and not path.exists():
             created.append(str(path))
-        if orig.count(block) == 1:
-            if not previous:
-                raise ValueError(f"Unmanaged block in {path}")
-            data = orig.replace(block, b"", 1) if remove else orig
-        elif b">>> rex-agent-resume" in orig or b"<<< rex-agent-resume" in orig:
-            raise ValueError(f"Modified installation block in {path}")
-        elif remove:
-            continue
-        else:
+        if not remove and b">>> rex-agent-resume" not in orig:
             if path == config and b"resume.trust.agy" in orig:
                 raise ValueError(
                     f"Existing agy trust rule in {config}. Resolve manually."
@@ -166,7 +214,11 @@ def configure(remove, agents, dry):
                 raise ValueError(
                     "Existing Rex wrappers detected. Avoid stacking launchers."
                 )
-            data = orig + block
+        data, meta = update_section(path, orig, block, previous, remove)
+        if meta:
+            installed_sections[str(path)] = meta
+        elif not path.exists():
+            continue
         changes[path] = (None if not data and str(path) in created else data, 0o600)
     record = dict(
         agents=sorted(set(agents)),
@@ -174,6 +226,7 @@ def configure(remove, agents, dry):
         login=str(login),
         config=str(config),
         hashes=hashes,
+        sections=installed_sections,
     )
     changes[manifest] = (
         None if remove else (json.dumps(record, indent=2) + "\n").encode(),
@@ -195,26 +248,49 @@ def doctor():
     print("Installation:", root)
     print("Shell:", login)
     print("Rex config:", config)
-    print(
-        "Rex pane:",
-        bool(os.getenv("REX_BLOCK")),
-        "OSC 7577 available:",
-        bool(os.getenv("OSC7577_TOKEN")),
-    )
-    for tool in ("rex", "zsh", "lsof", *APPS):
-        print(tool, shutil.which(tool) or "missing")
+    pane = os.getenv("REX_BLOCK", "").startswith("block:")
+    token = bool(os.getenv("OSC7577_TOKEN"))
+    print("Rex pane:", pane, "OSC 7577 available:", token)
+    ok = pane and token and not (os.getenv("TMUX") or os.getenv("STY"))
+    for tool in ("rex", "/bin/zsh", "/usr/bin/python3", "/usr/sbin/lsof"):
+        path = shutil.which(tool)
+        print(tool, path or "missing")
+        ok = ok and bool(path)
+    manifest = root / "install.json"
+    installed = json.loads(manifest.read_bytes()) if manifest.exists() else {}
+    if not installed:
+        print("No installation found. Checking prerequisites only.")
     for app in APPS:
         wrapper = root / "bin" / app
-        if wrapper.is_file():
-            print(
-                app,
-                "launcher active"
-                if shutil.which(app) == str(wrapper)
-                else "launcher missing from front of PATH",
-            )
-    if shutil.which("rex"):
-        return subprocess.run(["rex", "config", "check"]).returncode
-    return 1
+        search = os.pathsep.join(
+            p
+            for p in os.get_exec_path()
+            if os.path.realpath(p) != os.path.realpath(root / "bin")
+        )
+        real = shutil.which(app, path=search)
+        print(app, real or "missing")
+        if app not in installed.get("agents", []):
+            continue
+        active = shutil.which(app) == str(wrapper) and wrapper.is_file()
+        if not active or not real or os.path.realpath(real) == str(wrapper):
+            print(app, "launcher or underlying executable missing from PATH")
+            ok = False
+            continue
+        print(app, "launcher active")
+        with open(real, "rb") as f:
+            if f.read(2) == b"#!":
+                print(
+                    "Warning: script launcher. If it spawns a child instead of exec, session tracking may fail."
+                )
+    for name, expected in installed.get("hashes", {}).items():
+        file = root / name
+        if not file.is_file() or digest(file.read_bytes()) != expected:
+            print("Missing or modified:", file)
+            ok = False
+    if not shutil.which("rex"):
+        return 1
+    result = subprocess.run(["rex", "config", "check"])
+    return result.returncode or int(not ok)
 
 
 def status(block):
