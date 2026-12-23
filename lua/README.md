@@ -35,7 +35,7 @@ require("agent_resume").setup()
 
 Run `rex config check && rex config reload`. Open the command palette (⌘⇧P on macOS).
 
-- **Agent Resume Dashboard** opens a new tab for all sessions on the selected server. Install both files on the machine where the tab runs.
+- **Agent Resume Dashboard** opens a tab in your current session and focuses that pane on subsequent invocations. Close the pane to start fresh. Each session can have its own dashboard showing all sessions on the selected server. Tabs launched manually or with older versions are left alone. Install both files on the machine where the tab runs.
 - **Check Agent Resume** reads only the focused pane.
 
 From another tab, target an agent pane by ID instead.

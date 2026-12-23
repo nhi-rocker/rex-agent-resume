@@ -25,7 +25,7 @@ The dashboard updates as agents start, register conversations, and exit. Press *
 
 The dashboard reads records without changing them. It can’t guarantee recovery. Shells and unidentified processes are counted separately. Use `rex do ./lua/dashboard.lua --all audit=true` to see them, or `rex do ./lua/dashboard.lua demo=true` to show the sample above.
 
-Prefer the command palette? [Set up **Agent Resume Dashboard**](lua/README.md#command-palette) to open it in a new tab from anywhere in Rex.
+Prefer the command palette? [Set up **Agent Resume Dashboard**](lua/README.md#command-palette) to open it once per session. Choose it again to focus the same tab.
 
 ## Build your own watcher
 

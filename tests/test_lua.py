@@ -307,15 +307,24 @@ table.remove(timers,1)()
 assert(scans==5 and #timers==0)
 """)
 
-    def test_dashboard_palette_opens_separate_tab(self):
+    def test_palette_reuses_dashboard_per_session_until_closed(self):
         self.check("""
-local run, window
+local run, window, focused
+local session, opened = 'first', 0
+local panes = {first={{label='Agent Resume Dashboard',block_id='unrelated',placement='placed'}},second={}}
 rex.action = function(action)
   if action.title=="Agent Resume Dashboard" then run=action.run end
 end
 os = {getenv=function(key) if key=="REX_CONFIG" then return "/demo dir/init.lua" end end}
 rex.layout.block = function(layout) return layout end
-rex.session.new_window = function(spec) window=spec; return {} end
+rex.session.list_blocks = function() return {blocks=panes[session]} end
+rex.session.focus_block = function(args) focused=args.block_id; return {} end
+rex.session.new_window = function(spec)
+  window=spec
+  opened=opened+1
+  table.insert(panes[session],{block={label=spec.layout.label,block_id=session},placement="placed"})
+  return {}
+end
 require("agent_resume").setup()
 run()
 assert(window.window_label=="Agent Resume Dashboard")
@@ -323,4 +332,21 @@ assert(window.layout.flavor=="com.superlogical.terminal.shell")
 local cmd=window.layout.options.command
 assert(#cmd==4 and cmd[1]=="rex" and cmd[2]=="do" and cmd[4]=="--all")
 assert(cmd[3]=="/demo dir/agent_resume_dashboard.lua")
+assert(opened==1 and not focused)
+run()
+assert(opened==1 and focused=="first")
+session="second"
+run()
+assert(opened==2)
+run()
+assert(opened==2 and focused=="second")
+session="first"
+panes.first={}
+run()
+assert(opened==3)
+panes.first[1].placement="detached"
+run()
+assert(opened==4)
+rex.session.list_blocks=function() return nil,"offline" end
+assert(not pcall(run) and opened==4)
 """)

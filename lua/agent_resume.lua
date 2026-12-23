@@ -50,6 +50,33 @@ local function dashboard_path()
   return dir .. "/agent_resume_dashboard.lua"
 end
 
+-- The marker belongs to the pane, so renaming a tab or splitting it is safe.
+-- list_blocks and focus_block default to the session invoking the action.
+local dashboard_label = "agent_resume_dashboard"
+local function open_dashboard()
+  local listing, err = rex.session.list_blocks{}
+  if not listing then error(err or "Cannot list panes in this session", 0) end
+  for _, item in ipairs(listing.blocks or listing) do
+    local block = item.block or item
+    local id = block.block_id or block.id
+    local placement = item.placement or block.placement
+    if id and block.label == dashboard_label and placement == "placed" then
+      local _, focus_err = rex.session.focus_block{ block_id = id }
+      if focus_err then error(focus_err, 0) end
+      return
+    end
+  end
+  local _, open_err = rex.session.new_window {
+    window_label = "Agent Resume Dashboard",
+    layout = rex.layout.block {
+      label = dashboard_label,
+      flavor = "com.superlogical.terminal.shell",
+      options = { command = {"rex", "do", dashboard_path(), "--all"} },
+    },
+  }
+  if open_err then error(open_err, 0) end
+end
+
 function M.setup(options)
   options = options or {}
   -- Never infer an ID from the working directory. Detection can only
@@ -70,17 +97,8 @@ function M.setup(options)
     name = "agent_resume_dashboard",
     title = "Agent Resume Dashboard",
     category = "Agent Resume",
-    description = "Open a live overview of agent recovery in a new tab",
-    run = function()
-      local _, err = rex.session.new_window {
-        window_label = "Agent Resume Dashboard",
-        layout = rex.layout.block {
-          flavor = "com.superlogical.terminal.shell",
-          options = { command = {"rex", "do", dashboard_path(), "--all"} },
-        },
-      }
-      if err then error(err, 0) end
-    end,
+    description = "Focus this session's dashboard or open it in a new tab",
+    run = open_dashboard,
   }
   rex.action {
     name = "agent_resume_status",
