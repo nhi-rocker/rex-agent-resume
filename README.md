@@ -4,6 +4,28 @@ Return to the right coding conversation in each [Rex](https://www.superlogical.c
 
 **Preview · macOS · zsh · Python 3.9+**. No package manager, account, or network service required by the integration.
 
+## Quickstart
+
+In a Rex tab on macOS, run these commands from a zsh login shell. The installer detects **Codex** and **Antigravity CLI** (`agy`) on your PATH. For experimental OpenCode 2 support, [select agents explicitly](#installation-options) before installing.
+
+```sh
+git clone https://github.com/nhi-rocker/rex-agent-resume.git ~/rex-agent-resume &&
+cd ~/rex-agent-resume &&
+./rex-agent-resume install &&
+rex config check &&
+rex config reload
+```
+
+**Open a new Rex tab** and check the setup from any directory.
+
+```sh
+~/rex-agent-resume/rex-agent-resume doctor
+```
+
+Start `codex` or `agy` as usual. Only new launches are tracked. [Verify a live conversation](#verify-before-restarting) before your first restart.
+
+## Supported agents
+
 | Agent | How the launcher finds the conversation | Evidence |
 | --- | --- | --- |
 | Codex | Reads the session metadata at the start of the CLI process’s open rollout file. Ignores subagents. | The original integration survived a macOS update. |
@@ -13,20 +35,18 @@ Return to the right coding conversation in each [Rex](https://www.superlogical.c
 
 This repository packages those launchers for a clean installation. The packaged version has terminal integration tests. A full reboot with the packaged version still needs verification.
 
-## Install from a checkout
+## Installation options
 
-Use a Mac with Rex, a zsh login shell, `/usr/bin/python3`, and `/usr/sbin/lsof`. Apple’s Command Line Tools supply Python and the compiler used by the tests. Start in the checkout.
+Use a Mac with Rex, a zsh login shell, `/usr/bin/python3`, and `/usr/sbin/lsof`. Apple’s Command Line Tools supply Python and the compiler used by the tests. To preview changes before installing, run these commands from the checkout.
 
 ```sh
 ./rex-agent-resume doctor
 ./rex-agent-resume install --dry-run
-./rex-agent-resume install
-rex config check
 ```
 
 Run `doctor` from a Rex login shell. The summary checks each installed launcher and its expected resume command against Rex’s configured rules. Set `NO_COLOR=1` to keep checkmarks without color. Redirected output uses plain text. Use `doctor --verbose` for executable paths, script launcher warnings, and the full Rex configuration report. It exits nonzero outside a direct Rex pane, if the token or required tools are missing, if an installed launcher or underlying executable is unavailable, or if the expected rule is missing, customized beyond recognition, or unreadable.
 
-If the check succeeds, run `rex config reload` and open **a new Rex tab**. The default install detects Codex and agy on PATH. To select integrations explicitly, use this in place of the default install.
+To include OpenCode 2, replace `./rex-agent-resume install` in the quickstart with the command below. List only the agents you use.
 
 ```sh
 ./rex-agent-resume install --agents codex agy opencode
@@ -41,7 +61,7 @@ OpenCode is opt-in because passing `--session` changes how a bare launch starts.
 3. From a second tab, run the following with that block ID.
 
 ```sh
-./rex-agent-resume status 'block:REPLACE_ME'
+~/rex-agent-resume/rex-agent-resume status 'block:REPLACE_ME'
 ```
 
 A successful status means Rex selected a trusted record. If needed, inspect `rex block call -b 'block:REPLACE_ME' program_resume_records` locally to compare the command and ID. This output can include private arguments. Do not post it publicly.
