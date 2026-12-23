@@ -191,7 +191,10 @@ end
 local function refresh()
   local result = rex.call("session.list")
   local sessions = result and (result.sessions or result)
-  if not sessions or #sessions == 0 then return render({},true) end
+  if not sessions or #sessions == 0 then
+    render({},true)
+    return false
+  end
   local rows, incomplete, unreadable, other = {}, false, 0, {}
   for _, session in ipairs(sessions) do
     local sid = session.session_id or session.id
@@ -216,16 +219,30 @@ local function refresh()
     end
   end
   render(rows,incomplete,unreadable,other)
+  return #rows > 0 and not incomplete and unreadable == 0
 end
 
+-- Run the first scan on the same event loop as subsequent refreshes.
+-- A new session may initially expose only the dashboard shell. Give Rex
+-- a bounded startup window, then rely entirely on events.
+local retry_delays = {0.5, 1.5, 3}
+local attempt = 0
 local scheduled = false
-local function changed()
+local function schedule(delay)
   if scheduled then return end
   scheduled = true
-  rex.after(0.2,function()
+  rex.after(delay,function()
     scheduled = false
-    refresh()
+    if refresh() then
+      attempt = #retry_delays
+    elseif attempt < #retry_delays then
+      attempt = attempt + 1
+      schedule(retry_delays[attempt])
+    end
   end)
+end
+local function changed()
+  schedule(0.2)
 end
 for _, event in ipairs({"terminal.program_resume_changed","terminal.process_changed",
                          "terminal.program_status_changed","terminal.program_status_removed",
@@ -233,4 +250,4 @@ for _, event in ipairs({"terminal.program_resume_changed","terminal.process_chan
                          "session_created","session_destroyed"}) do
   rex.on(event,changed)
 end
-refresh()
+changed()

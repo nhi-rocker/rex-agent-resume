@@ -215,6 +215,7 @@ os = {getenv=function() return "plain" end}
 local output
 io = {write=function(frame) output=frame end,flush=function() end}
 rex.on = function() end
+rex.after = function(_,fn) fn() end
 rex.call = function() return {sessions={{session_id="example",label="demo"}}} end
 rex.session.list_blocks = function() return {blocks={{block_id="block:demo-abcdef"}}} end
 rex.block.call = function(_,method)
@@ -225,4 +226,66 @@ end
 require("dashboard")
 assert(output:find("OTHER TERMINALS") and output:find("abcdef"),output)
 assert(output:find("0 to check") and not output:find("private"),output)
+""")
+
+    def test_new_session_discovers_existing_agents_without_a_pane_event(self):
+        self.check("""
+rex.args = {}
+os = {getenv=function() return "plain" end}
+local output, timers, handlers = "", {}, {}
+io = {write=function(frame) output=frame end,flush=function() end}
+rex.on = function(name,callback) handlers[name]=callback end
+rex.after = function(delay,callback)
+  assert(delay>0)
+  table.insert(timers,callback)
+end
+local scans = 0
+rex.call = function(method)
+  assert(method=="session.list")
+  scans = scans + 1
+  if scans==1 then return {sessions={}} end
+  local sessions={{session_id="new",label="Dashboard"}}
+  if scans>=3 then table.insert(sessions,{session_id="old",label="Existing work"}) end
+  return {sessions=sessions}
+end
+rex.session.list_blocks = function(args)
+  return {blocks={{block_id=args.session_id}}}
+end
+rex.block.call = function(_,method,args)
+  if method=="size" then return {columns=80} end
+  if method=="process" then return {foreground={name="zsh"}} end
+  if args.block_id=="old" then return {records={{program="codex",trusted=true,chosen=true}}} end
+  return {records={}}
+end
+require("dashboard")
+for i=1,5 do
+  if #timers==0 then break end
+  table.remove(timers,1)()
+end
+assert(output:find("Existing work") and output:find("1 ready"),output)
+assert(#timers==0 and scans==3)
+handlers.block_created()
+handlers.block_created()
+assert(#timers==1)
+table.remove(timers,1)()
+assert(scans==4 and #timers==0)
+""")
+
+    def test_empty_server_stops_retrying_and_still_handles_events(self):
+        self.check("""
+rex.args = {}
+os = {getenv=function() return "plain" end}
+io = {write=function() end,flush=function() end}
+local scans,handlers,timers=0,{},{}
+rex.on = function(name,callback) handlers[name]=callback end
+rex.after = function(_,callback) table.insert(timers,callback) end
+rex.call = function() scans=scans+1; return {sessions={}} end
+rex.block.call = function() return {columns=80} end
+require("dashboard")
+assert(scans==0 and #timers==1)
+for i=1,4 do table.remove(timers,1)() end
+assert(scans==4 and #timers==0)
+handlers.session_created()
+table.remove(timers,1)()
+assert(scans==5 and #timers==0)
 """)

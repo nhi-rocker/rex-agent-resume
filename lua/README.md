@@ -11,7 +11,7 @@ rex do ./lua/dashboard.lua demo=true
 rex do ./lua/dashboard.lua --all
 ```
 
-The first renders [sample data](../docs/dashboard.svg) and exits. The second checks the selected server and refreshes after process, resume, and layout events. Stop with Ctrl-C. The dashboard clears the current screen on refresh. It shows session labels and the last six characters of pane IDs, so review them before sharing screenshots.
+The first renders [sample data](../docs/dashboard.svg) and exits. The second checks the selected server and refreshes after process, resume, and layout events. In a new session, an empty or incomplete first scan triggers up to three retries over five seconds. After startup, only events trigger refreshes. Stop with Ctrl-C. The dashboard clears the current screen on refresh. It shows session labels and the last six characters of pane IDs, so review them before sharing screenshots.
 
 Panes needing attention come first. Each agent’s fraction is **ready / recognized**. **Ready** means Rex selected a trusted report. **Unregistered** means the dashboard recognizes an agent without a resume record. It checks foreground processes, scripts, ancestor and child names, and program status. Read failures are counted separately. Session names expand to fit the pane on refresh.
 
