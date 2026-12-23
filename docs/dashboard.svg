@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="556" viewBox="0 0 940 556" role="img" aria-labelledby="title desc">
+<title id="title">Rex Agent Resume dashboard</title>
+<desc id="desc">Example with five ready panes, an untrusted OpenCode report and an unregistered agy pane.</desc>
+<rect x="1" y="1" width="938" height="554" rx="16" fill="#09141e" stroke="#263743"/>
+<g font-family="Menlo,DejaVu Sans Mono,monospace" font-size="20" xml:space="preserve">
+<text x="48" y="51" fill="#43cedb" font-weight="bold">REX</text>
+<text x="108" y="51" fill="#43cedb" font-weight="bold">/</text>
+<text x="144" y="51" fill="#43cedb" font-weight="bold">AGENT RESUME</text>
+<text x="336" y="51" fill="#90a4b4">DEMO</text>
+<text x="48" y="107" fill="#57daaa" font-weight="bold">5 ready</text>
+<text x="168" y="107" fill="#90a4b4">/</text>
+<text x="216" y="107" fill="#efb84a">2 to check</text>
+<text x="48" y="135" fill="#c3d6e2">Codex 1/1</text>
+<text x="192" y="135" fill="#c3d6e2">Claude 1/1</text>
+<text x="348" y="135" fill="#c3d6e2">agy 1/2</text>
+<text x="468" y="135" fill="#c3d6e2">OpenCode 0/1</text>
+<text x="648" y="135" fill="#c3d6e2">Pi 1/1</text>
+<text x="756" y="135" fill="#c3d6e2">fx 1/1</text>
+<text x="48" y="191" fill="#90a4b4">SESSION</text>
+<text x="468" y="191" fill="#90a4b4">PANE</text>
+<text x="564" y="191" fill="#90a4b4">AGENT</text>
+<text x="708" y="191" fill="#90a4b4">RESUME</text>
+<path d="M48 212 H892" stroke="#425965"/>
+<text x="48" y="247" fill="#c3d6e2">Web app</text>
+<text x="468" y="247" fill="#c3d6e2">b2813c</text>
+<text x="564" y="247" fill="#c3d6e2">OpenCode</text>
+<text x="708" y="247" fill="#ff8686">× Untrusted</text>
+<text x="48" y="275" fill="#c3d6e2">API review</text>
+<text x="468" y="275" fill="#c3d6e2">17ac04</text>
+<text x="564" y="275" fill="#c3d6e2">agy</text>
+<text x="708" y="275" fill="#efb84a">– Unregistered</text>
+<text x="48" y="331" fill="#c3d6e2">API review</text>
+<text x="468" y="331" fill="#c3d6e2">2b61af</text>
+<text x="564" y="331" fill="#c3d6e2">Codex</text>
+<text x="708" y="331" fill="#57daaa">✓ Ready</text>
+<text x="48" y="359" fill="#c3d6e2">Build pipeline</text>
+<text x="468" y="359" fill="#c3d6e2">9dab47</text>
+<text x="564" y="359" fill="#c3d6e2">agy</text>
+<text x="708" y="359" fill="#57daaa">✓ Ready</text>
+<text x="48" y="387" fill="#c3d6e2">Release notes</text>
+<text x="468" y="387" fill="#c3d6e2">b6ae90</text>
+<text x="564" y="387" fill="#c3d6e2">Pi</text>
+<text x="708" y="387" fill="#57daaa">✓ Ready</text>
+<text x="48" y="415" fill="#c3d6e2">Search indexing</text>
+<text x="468" y="415" fill="#c3d6e2">c30f25</text>
+<text x="564" y="415" fill="#c3d6e2">fx</text>
+<text x="708" y="415" fill="#57daaa">✓ Ready</text>
+<text x="48" y="443" fill="#c3d6e2">Web app</text>
+<text x="468" y="443" fill="#c3d6e2">a954be</text>
+<text x="564" y="443" fill="#c3d6e2">Claude</text>
+<text x="708" y="443" fill="#57daaa">✓ Ready</text>
+<text x="48" y="499" fill="#90a4b4">0 other panes</text>
+<text x="228" y="499" fill="#90a4b4">·</text>
+<text x="264" y="499" fill="#90a4b4">Ctrl-C to exit</text>
+</g></svg>

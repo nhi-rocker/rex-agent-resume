@@ -19,6 +19,7 @@ class LuaModule(unittest.TestCase):
         self.root = Path(tmp.name)
         shutil.copy(LUA / "agent_resume.lua", self.root)
         shutil.copy(LUA / "watch.lua", self.root)
+        shutil.copy(LUA / "dashboard.lua", self.root)
 
     def check(self, code):
         config = self.root / "init.lua"
@@ -96,4 +97,132 @@ callback(ctx,{reason="report",records={{chosen=true,trusted=true,command={"priva
 assert(output == "block:test report trusted report selected")
 callback(ctx,{reason="clear"})
 assert(output == "block:test clear no selected report")
+""")
+
+    def test_dashboard_refreshes_on_report_and_clear(self):
+        self.check("""
+rex.args = {}
+local calls, output, handlers = 0, "", {}
+os = {getenv=function() return "plain" end}
+io = {write=function(frame) output=frame end,flush=function() end}
+rex.on = function(name,fn) handlers[name]=fn end
+rex.after = function(delay,callback) callback() end
+rex.call = function(method)
+  assert(method=="session.list")
+  return {sessions={{session_id="demo",label="API review"}}}
+end
+rex.session.list_blocks = function(args)
+  assert(args.session_id=="demo")
+  return {blocks={{block_id="block:aaaaaa"},{block_id="block:bbbbbb"}}}
+end
+local reports = {}
+local fg = "agy"
+local failed = false
+rex.block.call = function(creator,method,args)
+  assert(creator=="com.superlogical.terminal" and args.session_id=="demo")
+  local id = args.block_id
+  if failed then return nil, "unavailable" end
+  if method=="program_resume_records" then
+    return {records=id=="block:aaaaaa" and reports or {}}
+  end
+  if method=="program_status" then return {records={}} end
+  assert(method=="process")
+  return {foreground={name=id=="block:aaaaaa" and fg or "zsh"}}
+end
+require("dashboard")
+assert(output:find("Unregistered") and not output:find("bbbbbb"), output)
+reports = {{trusted=true,chosen=true,program="agy",command={"private"}}}
+handlers["terminal.program_resume_changed"]()
+assert(output:find("1 ready") and not output:find("private"),output)
+reports = {{trusted=false,program="agy"}}
+handlers["terminal.program_resume_changed"]()
+assert(output:find("Untrusted"),output)
+reports,fg = {}, "zsh"
+handlers["terminal.process_changed"]()
+assert(output:find("0 to check") and not output:find("aaaaaa"),output)
+failed=true
+handlers["terminal.process_changed"]()
+assert(output:find("Could not inspect 2") and output:find("0 to check"),output)
+""")
+
+    def test_dashboard_includes_unregistered_agents_and_adapts_to_width(self):
+        self.check("""
+rex.args = {}
+local output,handlers,width = "",{},96
+os = {getenv=function() return "plain" end}
+io = {write=function(frame) output=frame end,flush=function() end}
+rex.on = function(name,fn) handlers[name]=fn end
+rex.after = function(delay,callback) callback() end
+local label="A long session name for testing"
+rex.call = function() return {sessions={{session_id="demo",label=label}}} end
+local processes={
+  aaaaaa={foreground={name="node",script="/bin/opencode.js"}},
+  bbbbbb={foreground={name="zsh"},ancestors={{name="agy"}}},
+  cccccc={foreground={name="bun"}},
+  dddddd={foreground={name="zsh"}},
+  eeeeee={foreground={name="opencode"}},
+  ffffff={child={name="agy"}},
+  gggggg={foreground={{name="node"},{argv0="/bin/opencode"}}},
+}
+rex.session.list_blocks = function()
+  local list={}
+  for k in pairs(processes) do list[#list+1]={block_id=k} end
+  return {blocks=list}
+end
+rex.block.call = function(_,method,args)
+  local id=args.block_id
+  if method=="size" then return {columns=width} end
+  if method=="process" then return processes[id] end
+  if method=="program_status" then
+    if id=="cccccc" then return {records={{effective_app="OpenCode"}}} end
+    return {}
+  end
+  if id=="eeeeee" then
+    return {records={{program="opencode",chosen=true,trusted=true}}}
+  end
+  return {records={}}
+end
+require("dashboard")
+assert(output:find(label) and output:find("1 ready") and output:find("5 to check"),output)
+assert(output:find("OpenCode 1/4") and output:find("agy 0/2"),output)
+assert(output:find("Unregistered") < output:find("✓ Ready"),output)
+assert(output:find("1 other pane") and not output:find("dddddd"),output)
+width=48
+handlers["terminal.program_status_changed"]()
+assert(output:find("…") and not output:find("PANE") and not output:find(label),output)
+""")
+
+    def test_demo_does_not_query_live_conversations(self):
+        self.check("""
+rex.args = {demo="true"}
+os = {getenv=function() return "plain" end}
+local output
+io = {write=function(frame) output=frame end,flush=function() end}
+rex.call = function() error("unexpected server call") end
+rex.block.call = function(_,method)
+  assert(method=="size")
+  return {columns=74}
+end
+require("dashboard")
+assert(output:find("DEMO") and output:find("5 ready") and output:find("2 to check"),output)
+assert(output:find("agy 1/2") and output:find("OpenCode 0/1"),output)
+""")
+
+    def test_audit_lists_unidentified_panes_without_raw_process_details(self):
+        self.check("""
+rex.args = {audit="true"}
+os = {getenv=function() return "plain" end}
+local output
+io = {write=function(frame) output=frame end,flush=function() end}
+rex.on = function() end
+rex.call = function() return {sessions={{session_id="example",label="demo"}}} end
+rex.session.list_blocks = function() return {blocks={{block_id="block:demo-abcdef"}}} end
+rex.block.call = function(_,method)
+  if method=="size" then return {columns=74} end
+  if method=="process" then return {foreground={name="private-process"}} end
+  return {records={}}
+end
+require("dashboard")
+assert(output:find("OTHER TERMINALS") and output:find("abcdef"),output)
+assert(output:find("0 to check") and not output:find("private"),output)
 """)

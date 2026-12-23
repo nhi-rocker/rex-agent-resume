@@ -1,12 +1,43 @@
 # rex-agent-resume
 
-Return to the right coding conversation in each [Rex](https://www.superlogical.com/rex/docs/features/session-restore) pane after a server restart. Even when multiple panes share a working directory, Rex tracks each pane’s conversation separately.
+**Which coding agents will come back after a restart?** See which panes have a trusted resume record in [Rex](https://www.superlogical.com/rex/docs/features/session-restore) and which need attention before you reboot.
 
-**Preview · macOS · zsh · Python 3.9+ · MIT** — No package manager, account, network service, or telemetry required by this integration.
+![Demo dashboard showing five ready panes, one untrusted OpenCode report and one unregistered agy pane](docs/dashboard.svg)
+
+## Try the live dashboard
+
+Run this in a dedicated Rex tab. The dashboard uses Rex’s built-in Lua runtime. It needs no installation, Python, or config changes.
+
+```sh
+git clone https://github.com/nhi-rocker/rex-agent-resume.git ~/rex-agent-resume &&
+cd ~/rex-agent-resume &&
+rex do ./lua/dashboard.lua --all
+```
+
+The dashboard updates as agents start, register conversations, and exit. Press **Ctrl-C** to stop. Each fraction is **ready / recognized** for that agent. Panes that need attention appear first.
+
+| Status | What to do |
+| --- | --- |
+| **Ready** | Rex selected a trusted report. [Verify the conversation](#verify-before-restarting) if you switched chats. |
+| **Unregistered** | Save a conversation, then check whether the agent needs [a launcher](#supported-agents). |
+| **Untrusted** | Run `rex config check` and review the rule for that program. |
+| **Pending** | Rex has a trusted report but hasn’t selected it. Check the pane again after startup. |
+
+The dashboard reads records without changing them. It can’t guarantee recovery. Shells and unidentified processes are counted separately. Use `rex do ./lua/dashboard.lua --all audit=true` to see them, or `rex do ./lua/dashboard.lua demo=true` to show the sample above.
+
+## Build your own watcher
+
+[watch.lua](lua/watch.lua) is a small example that listens for resume events and prints the pane ID, reason, and selection state. Start it in a separate tab from the checkout, then save and quit a conversation in another pane.
+
+```sh
+rex do ./lua/watch.lua --all --for 5m
+```
+
+[Explore the Lua tools](lua/README.md) for the command-palette action, detection rules, and watcher customization.
 
 ## Supported agents
 
-Some agents report conversations to Rex natively; others use a lightweight local launcher installed by this tool.
+Some agents report conversations to Rex natively. Others use a local launcher installed by this tool.
 
 | Agent | Integration | How it works | Verification status |
 | --- | --- | --- | --- |
@@ -20,26 +51,13 @@ Some agents report conversations to Rex natively; others use a lightweight local
 > [!NOTE]
 > This repository packages those local launchers and native configuration checks for clean installation. Terminal integration tests pass, but a full reboot with the packaged version still needs verification.
 
-## Optional Rex Lua tools
+## Optional launcher setup
 
-[Check a pane from the command palette or watch resume events](lua/README.md) with Rex alone. The Lua module can also enable detection for explicit `agy --conversation <uuid>` and `opencode --session <id>` launches. Keep the Python launchers if you need to discover IDs from bare launches.
+The dashboard and watcher work on their own. To add managed launchers or check native integrations, run the following from the checkout on macOS with a zsh login shell, `/usr/bin/python3` (3.9+), and `/usr/sbin/lsof`.
 
-## Quickstart
+Preview changes with `./rex-agent-resume install --dry-run`.
 
-**Requirements:** macOS with Rex, a zsh login shell, `/usr/bin/python3`, and `/usr/sbin/lsof` (Apple’s Command Line Tools supply Python and the compiler used by the test suite).
-
-### 1. Clone the repository
-
-Run from a zsh login shell inside a Rex tab:
-
-```sh
-git clone https://github.com/nhi-rocker/rex-agent-resume.git ~/rex-agent-resume &&
-cd ~/rex-agent-resume
-```
-
-*(Optional: run `./rex-agent-resume doctor` or `./rex-agent-resume install --dry-run` from the checkout to inspect your current setup or preview changes.)*
-
-### 2. Install or check your agents
+### 1. Install or check your agents
 
 - **Default install** (checks Codex’s native rule and installs a launcher for `agy` if present):
   ```sh
@@ -53,7 +71,7 @@ cd ~/rex-agent-resume
   ```
 - **Want OpenCode 2 or another Codex mode?** See [Agent-specific options](#agent-specific-options) before installing.
 
-### 3. Check in a new Rex tab
+### 2. Check in a new Rex tab
 
 If installation added wrappers or a Rex rule, **open a new Rex tab** so your login shell picks up the updated `PATH`, then run:
 

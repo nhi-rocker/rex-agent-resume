@@ -2,6 +2,21 @@
 
 Use Rex’s built-in Lua runtime to inspect a pane or watch resume events. No Python, agent wrapper, or additional server is needed for these tools. They can run alongside the Python launchers.
 
+## Live dashboard
+
+Run either command from the checkout in a dedicated Rex tab. No config edits are required.
+
+```sh
+rex do ./lua/dashboard.lua demo=true
+rex do ./lua/dashboard.lua --all
+```
+
+The first renders [sample data](../docs/dashboard.svg) and exits. The second checks the selected server and refreshes after process, resume, and layout events. Stop with Ctrl-C. The dashboard clears the current screen on refresh. It shows session labels and the last six characters of pane IDs, so review them before sharing screenshots.
+
+Panes needing attention come first. Each agent’s fraction is **ready / recognized**. **Ready** means Rex selected a trusted report. **Unregistered** means the dashboard recognizes an agent without a resume record. It checks foreground processes, scripts, ancestor and child names, and program status. Read failures are counted separately. Session names expand to fit the pane on refresh.
+
+To see the other terminals as well, run `rex do ./lua/dashboard.lua --all audit=true`. This lists shells and unidentified processes separately. The dashboard cannot identify every agent running through a shim or guarantee recovery. A conversation switch may leave an older report selected.
+
 ## Inspect a pane
 
 Copy the module next to your Rex configuration. For a default installation, run this from the repo root.
@@ -43,6 +58,18 @@ rex do ./lua/watch.lua --all --for 5m
 
 This listens for future [resume changes](https://www.superlogical.com/rex/docs/reference/events) on the selected server. Omit `--all` to watch only the current session. It prints the block ID, event reason and selection state. Stop early with Ctrl-C. Rex 1.0.1 ignores event handlers in `init.lua`, so keep this as a standalone script.
 
+### Customize the watcher
+
+Copy [watch.lua](watch.lua) and change its final `print` call to suit your workflow. For example, add this at the start of the callback to show only rejected reports and rule changes.
+
+```lua
+if event.reason ~= "rejected" and event.reason ~= "rules_changed" then
+  return
+end
+```
+
+The callback receives the affected pane as `ctx.block_id`. Keep commands and raw terminal output out of logs.
+
 ## Optional rules
 
 The default setup changes **no trust rules**. To opt in, replace the setup line with one call containing only the options you need. Review existing rules first. Do not enable an option for a rule already managed by another tool, the Python installer or your own configuration.
@@ -69,4 +96,4 @@ Remove the setup call, run `rex config check && rex config reload`, then remove 
 
 ## Verification
 
-Tested with Rex 1.0.1 using `rex config check` and simulated block, palette and event callbacks. The live UI and restart behavior need separate verification. The [Lua API](https://www.superlogical.com/rex/docs/reference/lua) documents reading program reports. Writing terminal input sends keystrokes to the running application and cannot register a report for that process.
+On Rex 1.0.1, the live dashboard identified unregistered agents, the palette distinguished a selected report from an empty shell, and the watcher observed Pi reporting and clearing its record. Automated tests exercise simulated callbacks. Restart behavior needs separate verification. The [Lua API](https://www.superlogical.com/rex/docs/reference/lua) documents reading program reports. Writing terminal input sends keystrokes to the running application and cannot register a report for that process.
