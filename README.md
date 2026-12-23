@@ -14,7 +14,7 @@ cd ~/rex-agent-resume &&
 rex do ./lua/dashboard.lua --all
 ```
 
-The dashboard updates as agents start, register conversations, and exit. Press **Ctrl-C** to stop. Each fraction is **ready / recognized** for that agent. Panes that need attention appear first.
+The dashboard updates as agents start, register conversations, and exit. Press **Ctrl-C** to stop. Each fraction is **ready / recognized** for that agent. Panes that need attention appear first. The dashboard suggests one next step per agent and issue.
 
 | Status | What to do |
 | --- | --- |
@@ -24,6 +24,8 @@ The dashboard updates as agents start, register conversations, and exit. Press *
 | **Pending** | Rex has a trusted report but hasn’t selected it. Check the pane again after startup. |
 
 The dashboard reads records without changing them. It can’t guarantee recovery. Shells and unidentified processes are counted separately. Use `rex do ./lua/dashboard.lua --all audit=true` to see them, or `rex do ./lua/dashboard.lua demo=true` to show the sample above.
+
+Prefer the command palette? [Set up **Agent Resume Dashboard**](lua/README.md#command-palette) to open it in a new tab from anywhere in Rex.
 
 ## Build your own watcher
 

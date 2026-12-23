@@ -35,11 +35,14 @@ class LuaModule(unittest.TestCase):
         self.assertFalse(report["diagnostics"])
         return report
 
-    def test_default_registers_only_the_status_action(self):
+    def test_default_registers_both_actions_without_changing_trust(self):
         before = self.check("")
         after = self.check('require("agent_resume").setup()')
         self.assertEqual(before["resume_rules"], after["resume_rules"])
-        self.assertEqual([a["name"] for a in after["actions"]], ["agent_resume_status"])
+        self.assertCountEqual(
+            [a["name"] for a in after["actions"]],
+            ["agent_resume_status", "agent_resume_dashboard"],
+        )
 
     def test_detection_keeps_exact_matchers_and_native_rules(self):
         report = self.check("""require("agent_resume").setup {
@@ -59,7 +62,7 @@ class LuaModule(unittest.TestCase):
     def test_status_action_with_simulated_terminal_and_palette(self):
         self.check("""
 local run, result, shown
-rex.action = function(action) run = action.run end
+rex.action = function(action) if action.name=="agent_resume_status" then run = action.run end end
 rex.block.call = function(creator, method)
   assert(creator == "com.superlogical.terminal" and method == "program_resume_records")
   if not result then error("private error") end
@@ -131,12 +134,17 @@ rex.block.call = function(creator,method,args)
 end
 require("dashboard")
 assert(output:find("Unregistered") and not output:find("bbbbbb"), output)
+assert(output:find("agy --conversation",1,true),output)
 reports = {{trusted=true,chosen=true,program="agy",command={"private"}}}
 handlers["terminal.program_resume_changed"]()
 assert(output:find("1 ready") and not output:find("private"),output)
+assert(not output:find("Resume via"),output)
 reports = {{trusted=false,program="agy"}}
 handlers["terminal.program_resume_changed"]()
-assert(output:find("Untrusted"),output)
+assert(output:find("Untrusted") and output:find("rex config check"),output)
+reports = {{trusted=true,chosen=false,program="agy"}}
+handlers["terminal.program_resume_changed"]()
+assert(output:find("Check again"),output)
 reports,fg = {}, "zsh"
 handlers["terminal.process_changed"]()
 assert(output:find("0 to check") and not output:find("aaaaaa"),output)
@@ -184,6 +192,8 @@ rex.block.call = function(_,method,args)
 end
 require("dashboard")
 assert(output:find(label) and output:find("1 ready") and output:find("5 to check"),output)
+local _, hints = output:gsub("Use the launcher","")
+assert(hints==1,output)
 assert(output:find("OpenCode 1/4") and output:find("agy 0/2"),output)
 assert(output:find("Unregistered") < output:find("✓ Ready"),output)
 assert(output:find("1 other pane") and not output:find("dddddd"),output)
@@ -288,4 +298,22 @@ assert(scans==4 and #timers==0)
 handlers.session_created()
 table.remove(timers,1)()
 assert(scans==5 and #timers==0)
+""")
+
+    def test_dashboard_palette_opens_separate_tab(self):
+        self.check("""
+local run, window
+rex.action = function(action)
+  if action.title=="Agent Resume Dashboard" then run=action.run end
+end
+os = {getenv=function(key) if key=="REX_CONFIG" then return "/demo dir/init.lua" end end}
+rex.layout.block = function(layout) return layout end
+rex.session.new_window = function(spec) window=spec; return {} end
+require("agent_resume").setup()
+run()
+assert(window.window_label=="Agent Resume Dashboard")
+assert(window.layout.flavor=="com.superlogical.terminal.shell")
+local cmd=window.layout.options.command
+assert(#cmd==4 and cmd[1]=="rex" and cmd[2]=="do" and cmd[4]=="--all")
+assert(cmd[3]=="/demo dir/agent_resume_dashboard.lua")
 """)

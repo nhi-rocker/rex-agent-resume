@@ -75,6 +75,40 @@ local function classify(records, foreground)
   if not records then return "?", "unknown" end
 end
 
+-- Keep raw arguments and server error messages out of the dashboard.
+local missing = {
+  agy = "Resume via agy --conversation <id> with the launcher.",
+  OpenCode = "Use the launcher with opencode --session <id>.",
+  Codex = "Save the chat with /rename, then check again.",
+  Claude = "Check the Rex session-start hook.",
+  Pi = "Save the chat and check pi --version (newer than 1.6.1).",
+  fx = "Check the fx resume rule with rex config check.",
+}
+local function hints(lines, rows, width)
+  local seen = {}
+  for _, item in ipairs(rows) do
+    local name, state = item[3], item[4]
+    local key = name .. state
+    if state ~= "ready" and not seen[key] then
+      seen[key] = true
+      local message = state == "blocked" and "Review trust rules with rex config check."
+        or state == "pending" and "Check again when startup finishes."
+        or missing[name] or "Save the chat and check the launcher."
+      local prefix = "  " .. fit(name,10) .. "  "
+      local line = ""
+      for word in message:gmatch("%S+") do
+        if #prefix + #line + 1 + #word > width then
+          lines[#lines+1] = paint(colors[state],prefix) .. line
+          prefix, line = string.rep(" ",#prefix), ""
+        end
+        line = line == "" and word or line .. " " .. word
+      end
+      lines[#lines+1] = paint(colors[state],prefix) .. line
+    end
+  end
+  lines[#lines+1] = ""
+end
+
 local function render(rows, incomplete, unreadable, other)
   unreadable, other = unreadable or 0, other or 0
   local width = columns() - 1
@@ -126,6 +160,7 @@ local function render(rows, incomplete, unreadable, other)
     lines[#lines+1] = row(session,id,name,paint(colors[state],labels[state]))
   end
   lines[#lines+1] = ""
+  if check > 0 then hints(lines,rows,width) end
   local count = type(other) == "table" and #other or 0
   if audit and count > 0 then
     lines[#lines+1] = paint("2","  OTHER TERMINALS")

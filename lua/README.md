@@ -17,22 +17,28 @@ Panes needing attention come first. Each agent’s fraction is **ready / recogni
 
 To see the other terminals as well, run `rex do ./lua/dashboard.lua --all audit=true`. This lists shells and unidentified processes separately. The dashboard cannot identify every agent running through a shim or guarantee recovery. A conversation switch may leave an older report selected.
 
-## Inspect a pane
+## Command palette
 
-Copy the module next to your Rex configuration. For a default installation, run this from the repo root.
+Copy both files next to your Rex configuration. For a default installation, run this from the repo root.
 
 ```sh
 mkdir -p ~/.config/rex
 cp -i lua/agent_resume.lua ~/.config/rex/agent_resume.lua
+cp -i lua/dashboard.lua ~/.config/rex/agent_resume_dashboard.lua
 ```
 
-Add this line to `~/.config/rex/init.lua` outside any installer-managed section.
+If you already have the setup line, skip this step. Otherwise add it to `~/.config/rex/init.lua` outside any installer-managed section.
 
 ```lua
 require("agent_resume").setup()
 ```
 
-Run `rex config check && rex config reload`. Focus an agent pane and choose **Check Agent Resume** in the command palette. From another tab, target the agent pane by ID instead.
+Run `rex config check && rex config reload`. Open the command palette (⌘⇧P on macOS).
+
+- **Agent Resume Dashboard** opens a new tab for all sessions on the selected server. Install both files on the machine where the tab runs.
+- **Check Agent Resume** reads only the focused pane.
+
+From another tab, target an agent pane by ID instead.
 
 ```sh
 rex do -b 'block:REPLACE_ME' agent_resume_status --json
@@ -92,7 +98,7 @@ require("agent_resume").setup {
 
 ## Remove
 
-Remove the setup call, run `rex config check && rex config reload`, then remove the copied module if unused. The Python uninstaller leaves these manual changes alone.
+Remove the setup call, run `rex config check && rex config reload`, then remove both copied files if unused. The Python uninstaller leaves these manual changes alone.
 
 ## Verification
 

@@ -39,6 +39,17 @@ local function status(ctx)
   return summary
 end
 
+local function dashboard_path()
+  local config = os.getenv("REX_CONFIG")
+  local dir = config and config:match("^(.*)/[^/]+$")
+  if not dir then
+    local root = os.getenv("XDG_CONFIG_HOME")
+    if not root or root == "" then root = os.getenv("HOME") .. "/.config" end
+    dir = root .. "/rex"
+  end
+  return dir .. "/agent_resume_dashboard.lua"
+end
+
 function M.setup(options)
   options = options or {}
   -- Never infer an ID from the working directory. Detection can only
@@ -55,6 +66,22 @@ function M.setup(options)
   if options.codex_no_daemon == true then
     rex.set("resume.trust.codex.flags.--no-daemon", "keep")
   end
+  rex.action {
+    name = "agent_resume_dashboard",
+    title = "Agent Resume Dashboard",
+    category = "Agent Resume",
+    description = "Open a live overview of agent recovery in a new tab",
+    run = function()
+      local _, err = rex.session.new_window {
+        window_label = "Agent Resume Dashboard",
+        layout = rex.layout.block {
+          flavor = "com.superlogical.terminal.shell",
+          options = { command = {"rex", "do", dashboard_path(), "--all"} },
+        },
+      }
+      if err then error(err, 0) end
+    end,
+  }
   rex.action {
     name = "agent_resume_status",
     title = "Check Agent Resume",
