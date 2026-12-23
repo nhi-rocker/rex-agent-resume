@@ -53,9 +53,11 @@ class Native(Sandbox):
         self.assertFalse(self.config.exists())
         self.assertFalse(self.login.exists())
 
-    def test_mixed_install_only_wraps_codex(self):
+    def test_mixed_native_install_does_not_wrap_codex(self):
+        self.cli("codex", "")
+        self.rules(self.fx_rule, self.pi_rule, manage.CODEX_COMMAND)
         self.install("codex", "fx", "pi")
-        self.assertEqual([p.name for p in (self.root / "bin").iterdir()], ["codex"])
+        self.assertFalse(self.root.exists())
         self.assertFalse(self.config.exists())
 
     def test_pi_version_boundary(self):

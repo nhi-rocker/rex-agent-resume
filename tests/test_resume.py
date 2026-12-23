@@ -35,7 +35,12 @@ class Sandbox(unittest.TestCase):
 
     def configure(self, remove=False, apps=manage.APPS, dry=False):
         with redirect_stdout(io.StringIO()):
-            manage.configure(remove, None if remove else apps, dry)
+            manage.configure(
+                remove,
+                None if remove else apps,
+                dry,
+                "compat" if not remove and "codex" in apps else None,
+            )
 
 
 class Install(Sandbox):

@@ -15,6 +15,9 @@ import tempfile
 SOURCE = Path(__file__).resolve().parent
 APPS = ("codex", "agy", "opencode")
 NATIVE = ("fx", "pi")
+CODEX_COMMAND = ["codex", "resume", {"match": "uuid"}]
+DAEMON_RULE = 'rex.set("resume.trust.codex.flags.--no-daemon", "keep")'
+CODEX_MODES = ("native", "no-daemon", "compat")
 SHELL = """if [[ ${REX_BLOCK-} == block:* ]]; then
   path=("$HOME/.local/share/rex-agent-resume/bin" "${(@)path:#$HOME/.local/share/rex-agent-resume/bin}")
 fi"""
@@ -142,7 +145,14 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def configure(remove, agents, dry):
+def stored_mode(record):
+    # Older manifests installed a Codex wrapper. Never silently replace it.
+    return record.get(
+        "codex_mode", "compat" if "codex" in record["agents"] else "native"
+    )
+
+
+def configure(remove, agents, dry, codex_mode=None):
     root, login, config = paths()
     manifest = root / "install.json"
     if root.is_symlink() or (root / "bin").is_symlink() or manifest.is_symlink():
@@ -158,9 +168,18 @@ def configure(remove, agents, dry):
             raise ValueError(
                 "Shell or Rex path changed. Restore your original environment first."
             )
+        if codex_mode and "codex" not in previous["agents"]:
+            raise ValueError(
+                "Uninstall before adding Codex to an existing installation."
+            )
         if agents and set(agents) != set(previous["agents"]):
             raise ValueError("Uninstall before changing the agent selection")
         agents = previous["agents"]
+        if codex_mode and codex_mode != stored_mode(previous):
+            raise ValueError(
+                "Uninstall before changing Codex mode. Existing launchers were left intact."
+            )
+        codex_mode = stored_mode(previous)
     elif remove:
         print("No installation found.")
         return
@@ -171,6 +190,8 @@ def configure(remove, agents, dry):
             for entry in root.iterdir():
                 if entry != root / "bin" or not entry.is_dir() or any(entry.iterdir()):
                     raise ValueError(f"Unmanaged directory: {root}")
+        if codex_mode and not agents:
+            agents = ["codex"]
         agents = agents or [a for a in ("codex", "agy") if shutil.which(a)]
         if not agents:
             raise ValueError(
@@ -179,8 +200,48 @@ def configure(remove, agents, dry):
         previous = None
     if not agents or not set(agents) <= set(APPS):
         raise ValueError("Unknown agent in manifest")
-    managed = {root / "runtime.py": ((SOURCE / "runtime.py").read_bytes(), 0o600)}
-    for app in agents:
+    codex_mode = codex_mode or "native"
+    if codex_mode not in CODEX_MODES or (
+        codex_mode != "native" and "codex" not in agents
+    ):
+        raise ValueError("Select codex when specifying a Codex mode")
+    wrappers = [a for a in agents if a != "codex" or codex_mode == "compat"]
+    if not remove and "codex" in agents:
+        if codex_mode == "compat":
+            print("Codex: compatibility launcher (--no-daemon and session monitor).")
+        else:
+            executable = shutil.which("codex")
+            if not executable:
+                raise ValueError("Install Codex or add it to PATH.")
+            if Path(executable) == Path.home() / ".config/rex/bin/codex":
+                raise ValueError(
+                    "A custom Rex launcher shadows Codex. Review it before selecting native mode."
+                )
+            entries = rule_details()
+            rules = resume_rules(entries)
+            if rules is None or CODEX_COMMAND not in rules:
+                raise ValueError(
+                    "Check the built-in codex resume <uuid> rule with rex config check."
+                )
+            if codex_mode == "native":
+                print("Codex: native rule configured. Verify a saved chat with status.")
+            else:
+                if not previous and any(
+                    e.get("changes") or e["rule"].get("flags")
+                    for e in entries
+                    if e["rule"]["command"] == CODEX_COMMAND
+                ):
+                    raise ValueError(
+                        "Existing Codex trust customization. Review rex config check before adding --no-daemon."
+                    )
+                print("Codex: allow native reports for codex --no-daemon.")
+    if not wrappers and codex_mode == "native":
+        print("No files changed.")
+        return
+    managed = {}
+    if wrappers:
+        managed[root / "runtime.py"] = ((SOURCE / "runtime.py").read_bytes(), 0o600)
+    for app in wrappers:
         text = f'#!/bin/zsh -f\nexec /usr/bin/python3 -I "${{0:A:h:h}}/runtime.py" {app} "$@"\n'
         managed[root / "bin" / app] = (text.encode(), 0o700)
 
@@ -199,19 +260,26 @@ def configure(remove, agents, dry):
         p: (None if remove else data, mode) for p, (data, mode) in managed.items()
     }
     created = [] if not previous else previous["created"]
-    sections = [(login, section(SHELL, "#"))]
+    sections = [(login, section(SHELL, "#"))] if wrappers else []
+    trust = {}
     if "agy" in agents:
-        sections.append((config, section(RULE, "--")))
+        trust["agy"] = RULE
+    if codex_mode == "no-daemon":
+        trust["codex"] = DAEMON_RULE
+    if trust:
+        sections.append((config, section("\n".join(trust.values()), "--")))
     installed_sections = {}
     for path, block in sections:
         orig = path.read_bytes() if path.exists() else b""
         if not previous and not path.exists():
             created.append(str(path))
         if not remove and b">>> rex-agent-resume" not in orig:
-            if path == config and b"resume.trust.agy" in orig:
-                raise ValueError(
-                    f"Existing agy trust rule in {config}. Resolve manually."
-                )
+            if path == config:
+                for app in trust:
+                    if f"resume.trust.{app}".encode() in orig:
+                        raise ValueError(
+                            f"Existing {app} trust rule in {config}. Resolve manually."
+                        )
             if path == login and b".config/rex/bin" in orig:
                 raise ValueError(
                     "Existing Rex wrappers detected. Avoid stacking launchers."
@@ -224,6 +292,7 @@ def configure(remove, agents, dry):
         changes[path] = (None if not data and str(path) in created else data, 0o600)
     record = dict(
         agents=sorted(set(agents)),
+        codex_mode=codex_mode,
         created=created,
         login=str(login),
         config=str(config),
@@ -245,7 +314,7 @@ def configure(remove, agents, dry):
         )
 
 
-def resume_rules():
+def rule_details():
     if not shutil.which("rex"):
         return None
     try:
@@ -260,7 +329,7 @@ def resume_rules():
         if not report.get("settings_incomplete") and isinstance(
             report.get("resume_rules"), list
         ):
-            return [entry["rule"]["command"] for entry in report["resume_rules"]]
+            return report["resume_rules"]
     except (
         OSError,
         subprocess.SubprocessError,
@@ -271,6 +340,15 @@ def resume_rules():
     ):
         pass
     return None
+
+
+def resume_rules(entries):
+    if entries is None:
+        return None
+    try:
+        return [entry["rule"]["command"] for entry in entries]
+    except (TypeError, KeyError):
+        return None
 
 
 def native_check(app, executable, rules):
@@ -323,7 +401,7 @@ def select_agents(agents):
         return agents
     native = [app for app in NATIVE if app in agents]
     if native:
-        rules = resume_rules()
+        rules = resume_rules(rule_details())
         errors = []
         for app in native:
             label, problem = native_check(app, shutil.which(app), rules)
@@ -382,11 +460,17 @@ def doctor(verbose=False):
         if not path:
             problems.append(f"Install {tool} or check its path.")
 
-    rules = resume_rules()
+    entries = rule_details()
+    rules = resume_rules(entries)
+    codex_mode = (
+        stored_mode(installed)
+        if installed
+        else ("compat" if "codex" in agents else "native")
+    )
     if tools["rex"] and rules is None:
         problems.append("Could not verify Rex rules. Run rex config check.")
     expected = {
-        "codex": ["codex", "resume", {"match": "uuid"}],
+        "codex": CODEX_COMMAND,
         "agy": ["agy", "--conversation", {"match": "uuid"}],
         "opencode": ["opencode", "--session", {"match": "id"}],
     }
@@ -394,10 +478,28 @@ def doctor(verbose=False):
     search = os.pathsep.join(
         p for p in os.get_exec_path() if os.path.realpath(p) != os.path.realpath(bindir)
     )
+    native_count = 0
     for app in APPS:
         wrapper = bindir / app
         real = shutil.which(app, path=search)
         details.append(f"{app}: {real or 'missing'}")
+        if app == "codex" and codex_mode != "compat" and (real or app in agents):
+            native_count += 1
+            if not real:
+                problems.append("Install Codex or add it to PATH.")
+            label = "native CLI" if codex_mode == "native" else "native --no-daemon"
+            trusted = rules is not None and CODEX_COMMAND in rules
+            if trusted and codex_mode == "no-daemon":
+                trusted = any(
+                    e["rule"]["command"] == CODEX_COMMAND
+                    and e["rule"].get("flags", {}).get("--no-daemon") == "keep"
+                    for e in entries
+                )
+            if not trusted:
+                problems.append("Check the Codex resume rule with rex config check.")
+            desc = "rule configured" if trusted else "rule missing or unchecked"
+            rows.append((app, f"{mark(bool(real))} {label:<19} {mark(trusted)} {desc}"))
+            continue
         if app not in agents:
             if not agents:
                 rows.append(
@@ -417,7 +519,7 @@ def doctor(verbose=False):
             launcher = "CLI missing"
             problems.append(f"Install {app} or add it to PATH.")
         else:
-            launcher = "launcher active"
+            launcher = "compat launcher" if app == "codex" else "launcher active"
             with open(real, "rb") as f:
                 if f.read(2) == b"#!":
                     details.append(
@@ -432,7 +534,6 @@ def doctor(verbose=False):
             problems.append(f"Check the resume rule for {app} with rex config check.")
         trusted = None if rules is None else expected[app] in rules
         rows.append((app, f"{mark(available)} {launcher:<19} {mark(trusted)} {trust}"))
-    native_count = 0
     for app in NATIVE:
         executable = shutil.which(app)
         if not executable:
@@ -522,6 +623,19 @@ def main():
         cmd = sub.add_parser(name)
         cmd.add_argument("--dry-run", action="store_true")
         if name == "install":
+            modes = cmd.add_mutually_exclusive_group()
+            modes.add_argument(
+                "--codex-mode",
+                choices=CODEX_MODES,
+                help="native (default), no-daemon (Rex rule only), or compat (monitored launcher)",
+            )
+            modes.add_argument(
+                "--no-daemon",
+                action="store_const",
+                const="no-daemon",
+                dest="codex_mode",
+                help="alias for --codex-mode no-daemon",
+            )
             cmd.add_argument(
                 "--agents",
                 choices=APPS + NATIVE,
@@ -542,11 +656,14 @@ def main():
         return status(args.block)
     if args.action == "doctor":
         return doctor(args.verbose)
+    codex_mode = getattr(args, "codex_mode", None)
+    if codex_mode and args.agents and "codex" not in args.agents:
+        parser.error("--codex-mode requires codex in --agents")
     agents = select_agents(getattr(args, "agents", None))
     if agents == []:
         print("Native support detected. No files changed.")
         return 0
-    configure(args.action == "uninstall", agents, args.dry_run)
+    configure(args.action == "uninstall", agents, args.dry_run, codex_mode)
     return 0
 
 

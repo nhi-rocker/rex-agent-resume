@@ -18,7 +18,7 @@ The suite uses temporary home directories. Its terminal test compiles a small st
 ## Manual release checks
 
 1. Use a disposable macOS account with a clean Rex setup. Exercise install, repeated install, reload and uninstall. Compare the shell and Rex files with their originals.
-2. Launch two conversations in the same directory for each agent. Confirm unique IDs and the correct owner in each pane. Check explicit resume separately.
+2. Launch two conversations in the same directory for each agent. Confirm unique IDs and the correct owner in each pane. Check explicit resume separately. For Codex, repeat in native, no-daemon, and compatibility modes. Verify the first two leave the executable path unchanged and only compatibility mode starts a monitor.
 3. Switch conversations. Document whether the original or current ID was saved. Exit one agent normally and verify Rex clears it.
 4. With work safely saved, restart the test machine and check restored conversations and working directories. Record per-agent results separately from simulation results.
 5. Verify noninteractive and non-Rex invocations keep their arguments. Review staged changes for personal information before sharing.
