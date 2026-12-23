@@ -27,14 +27,31 @@ Start `codex` or `agy` as usual. Only new launches are tracked. [Verify a live c
 
 ## Supported agents
 
-| Agent | How the launcher finds the conversation | Evidence |
+| Agent | How recovery works | Evidence |
 | --- | --- | --- |
 | Codex | Reads the session metadata at the start of the CLI process’s open rollout file. Ignores subagents. | The original integration survived a macOS update. |
 | Antigravity CLI (`agy`) | Reads the name of the conversation lock held by the running CLI. | Rex accepted a live record from the original launcher. |
 | OpenCode 2 | Waits for the requested ID to be created or viewed in the current project. | Experimental, opt-in. Tested with a stand-in process only. |
+| fx | Native. Checks fx’s own `--resume` rule scoped to its session directory. | Rule verified with fx 0.0.20. |
+| Pi | Native. Checks Pi’s version and Rex’s `pi --session <uuid>` rule. | Verified with Pi 1.11.0. Rex recorded the same session ID that Pi saved. |
 | Claude Code | Use Rex’s own hook. | No wrapper installed. |
 
 This repository packages those launchers for a clean installation. The packaged version has terminal integration tests. A full reboot with the packaged version still needs verification.
+
+## Native fx and Pi support
+
+Use `fx` and `pi` directly in Rex. No launcher is needed. `doctor` detects installed native agents. To check both explicitly, run the following from the checkout, omitting any agent you do not use.
+
+```sh
+./rex-agent-resume install --agents fx pi
+```
+
+This checks the CLIs and Rex configuration without changing files. You can also include these names alongside managed agents. If a requested native check fails, installation stops before writing anything.
+
+- **fx** manages its own `fx.lua`. The check recognizes the bare command or installed executable path with a rule limited to `~/.fx/sessions/v2`. If missing, check fx’s `rex_resume_rule` setting and confirm Rex loads the rule.
+- **Pi** must be [newer than 1.6.1](https://www.superlogical.com/rex/docs/features/session-restore). The check runs `pi --version` and looks for the UUID rule in Rex’s configuration.
+
+A configured rule alone cannot confirm that a running program has reported its conversation. [Check a live pane](#verify-before-restarting) to verify that step. Native CLIs should resolve to their normal executables.
 
 ## Installation options
 
@@ -57,7 +74,7 @@ OpenCode is opt-in because passing `--session` changes how a bare launch starts.
 
 ## Verify before restarting
 
-1. In the new tab, run `echo "$REX_BLOCK"` and save the block ID. Check `command -v codex` or your chosen agent. It should resolve to the installed launcher. Shell aliases and functions may take precedence.
+1. In the new tab, run `echo "$REX_BLOCK"` and save the block ID. Check `command -v codex` or your chosen agent. For managed agents it should resolve to the installed launcher. Shell aliases and functions may take precedence.
 2. Start the agent normally. Send a message so it creates a conversation. Leave it open.
 3. From a second tab, run the following with that block ID.
 

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 from contextlib import suppress
@@ -13,6 +14,7 @@ import tempfile
 
 SOURCE = Path(__file__).resolve().parent
 APPS = ("codex", "agy", "opencode")
+NATIVE = ("fx", "pi")
 SHELL = """if [[ ${REX_BLOCK-} == block:* ]]; then
   path=("$HOME/.local/share/rex-agent-resume/bin" "${(@)path:#$HOME/.local/share/rex-agent-resume/bin}")
 fi"""
@@ -243,6 +245,96 @@ def configure(remove, agents, dry):
         )
 
 
+def resume_rules():
+    if not shutil.which("rex"):
+        return None
+    try:
+        check = subprocess.run(
+            ["rex", "config", "check", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        report = json.loads(check.stdout)
+        if not report.get("settings_incomplete") and isinstance(
+            report.get("resume_rules"), list
+        ):
+            return [entry["rule"]["command"] for entry in report["resume_rules"]]
+    except (
+        OSError,
+        subprocess.SubprocessError,
+        ValueError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ):
+        pass
+    return None
+
+
+def native_check(app, executable, rules):
+    """Return a display label and an optional problem. Native tools own their rules."""
+    if not executable:
+        return "CLI missing", f"Install {app} or add it to PATH."
+    if app == "pi":
+        try:
+            result = subprocess.run(
+                [executable, "--version"],
+                capture_output=True,
+                text=True,
+                timeout=4,
+                check=True,
+            )
+            version = re.search(r"(?<![\d.])(\d+)\.(\d+)\.(\d+)\b", result.stdout)
+        except (OSError, subprocess.SubprocessError):
+            version = None
+        if not version:
+            return (
+                "version unknown",
+                "Check pi --version. Native resume requires Pi newer than 1.6.1.",
+            )
+        if tuple(map(int, version.groups())) <= (1, 6, 1):
+            return "update required", "Upgrade Pi to a version newer than 1.6.1."
+        flag, matcher = "--session", {"match": "uuid"}
+    else:
+        flag, matcher = (
+            "--resume",
+            {"match": "under", "dir": str(Path.home() / ".fx/sessions/v2")},
+        )
+    if rules is None:
+        return "rule unchecked", "Could not verify Rex rules. Run rex config check."
+    if any(
+        [name, flag, matcher] in rules
+        for name in (app, executable, os.path.realpath(executable))
+    ):
+        return "rule configured", None
+    hint = (
+        "Check fx's rex_resume_rule setting and its fx.lua rule in Rex."
+        if app == "fx"
+        else "Check the built-in Pi rule with rex config check."
+    )
+    return "rule missing or customized", hint
+
+
+def select_agents(agents):
+    """Validate explicitly selected native tools without writing launchers for them."""
+    if not agents:
+        return agents
+    native = [app for app in NATIVE if app in agents]
+    if native:
+        rules = resume_rules()
+        errors = []
+        for app in native:
+            label, problem = native_check(app, shutil.which(app), rules)
+            print(f"{app} (native)  {label}")
+            if problem:
+                errors.append(problem)
+        if errors:
+            raise ValueError(" ".join(errors))
+    return [app for app in agents if app not in NATIVE]
+
+
 def doctor(verbose=False):
     terminal = sys.stdout.isatty() and os.getenv("TERM") != "dumb"
     color = terminal and "NO_COLOR" not in os.environ
@@ -290,24 +382,9 @@ def doctor(verbose=False):
         if not path:
             problems.append(f"Install {tool} or check its path.")
 
-    rules = None
-    if tools["rex"]:
-        check = subprocess.run(
-            ["rex", "config", "check", "--json"], capture_output=True, text=True
-        )
-        if not check.returncode:
-            try:
-                report = json.loads(check.stdout)
-                if not report.get("settings_incomplete") and isinstance(
-                    report.get("resume_rules"), list
-                ):
-                    rules = [
-                        entry["rule"]["command"] for entry in report["resume_rules"]
-                    ]
-            except (ValueError, KeyError, TypeError, AttributeError):
-                pass
-        if rules is None:
-            problems.append("Could not verify Rex rules. Run rex config check.")
+    rules = resume_rules()
+    if tools["rex"] and rules is None:
+        problems.append("Could not verify Rex rules. Run rex config check.")
     expected = {
         "codex": ["codex", "resume", {"match": "uuid"}],
         "agy": ["agy", "--conversation", {"match": "uuid"}],
@@ -355,6 +432,32 @@ def doctor(verbose=False):
             problems.append(f"Check the resume rule for {app} with rex config check.")
         trusted = None if rules is None else expected[app] in rules
         rows.append((app, f"{mark(available)} {launcher:<19} {mark(trusted)} {trust}"))
+    native_count = 0
+    for app in NATIVE:
+        executable = shutil.which(app)
+        if not executable:
+            continue
+        # The unrelated JSON viewer is also named fx.
+        if (
+            app == "fx"
+            and not (Path.home() / ".fx").is_dir()
+            and not any(
+                isinstance(cmd, list)
+                and len(cmd) == 3
+                and cmd[1] == "--resume"
+                and str(cmd[0]).split("/")[-1] == "fx"
+                for cmd in rules or []
+            )
+        ):
+            continue
+        native_count += 1
+        details.append(f"{app}: {executable}")
+        label, problem = native_check(app, executable, rules)
+        rows.append(
+            (app, f"{mark(True)} {'native CLI':<19} {mark(not problem)} {label}")
+        )
+        if problem and problem not in problems:
+            problems.append(problem)
     for name, expected_hash in installed.get("hashes", {}).items():
         file = root / name
         if not file.is_file() or digest(file.read_bytes()) != expected_hash:
@@ -375,7 +478,7 @@ def doctor(verbose=False):
         print(style("! Needs attention", "1;33"))
         for problem in problems:
             print(f"  {arrow} {problem}")
-    elif not agents:
+    elif not agents and not native_count:
         print(f"{arrow} ./rex-agent-resume install --dry-run")
     else:
         print(f"{mark(True)} {style('Checks passed', '1;32')}")
@@ -421,9 +524,9 @@ def main():
         if name == "install":
             cmd.add_argument(
                 "--agents",
-                choices=APPS,
+                choices=APPS + NATIVE,
                 nargs="+",
-                help="default: installed Codex and agy",
+                help="default: installed Codex and agy. fx and pi are checked without installing wrappers",
             )
     sub.add_parser("doctor").add_argument(
         "-v",
@@ -439,7 +542,11 @@ def main():
         return status(args.block)
     if args.action == "doctor":
         return doctor(args.verbose)
-    configure(args.action == "uninstall", getattr(args, "agents", None), args.dry_run)
+    agents = select_agents(getattr(args, "agents", None))
+    if agents == []:
+        print("Native support detected. No files changed.")
+        return 0
+    configure(args.action == "uninstall", agents, args.dry_run)
     return 0
 
 
