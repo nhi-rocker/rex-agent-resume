@@ -243,54 +243,127 @@ def configure(remove, agents, dry):
         )
 
 
-def doctor():
+def doctor(verbose=False):
     root, login, config = paths()
-    print("Installation:", root)
-    print("Shell:", login)
-    print("Rex config:", config)
-    pane = os.getenv("REX_BLOCK", "").startswith("block:")
-    token = bool(os.getenv("OSC7577_TOKEN"))
-    print("Rex pane:", pane, "OSC 7577 available:", token)
-    ok = pane and token and not (os.getenv("TMUX") or os.getenv("STY"))
-    for tool in ("rex", "/bin/zsh", "/usr/bin/python3", "/usr/sbin/lsof"):
-        path = shutil.which(tool)
-        print(tool, path or "missing")
-        ok = ok and bool(path)
     manifest = root / "install.json"
     installed = json.loads(manifest.read_bytes()) if manifest.exists() else {}
-    if not installed:
-        print("No installation found. Checking prerequisites only.")
-    for app in APPS:
-        wrapper = root / "bin" / app
-        search = os.pathsep.join(
-            p
-            for p in os.get_exec_path()
-            if os.path.realpath(p) != os.path.realpath(root / "bin")
+    legacy = Path.home() / ".config/rex/bin"
+    bindir = root / "bin" if installed else legacy
+    agents = installed.get("agents", [app for app in APPS if (legacy / app).is_file()])
+    mode = (
+        "Managed installation"
+        if installed
+        else ("Custom launchers" if agents else "Pre-install check")
+    )
+    problems = []
+    details = [
+        f"Launcher directory: {bindir}",
+        f"Shell: {login}",
+        f"Rex config: {config}",
+    ]
+    pane = os.getenv("REX_BLOCK", "").startswith("block:")
+    token = bool(os.getenv("OSC7577_TOKEN"))
+    if not pane or not token or os.getenv("TMUX") or os.getenv("STY"):
+        problems.append("Open a new Rex login shell outside tmux or screen.")
+    tools = {
+        name: shutil.which(name)
+        for name in ("rex", "/bin/zsh", "/usr/bin/python3", "/usr/sbin/lsof")
+    }
+    for tool, path in tools.items():
+        details.append(f"{tool}: {path or 'missing'}")
+        if not path:
+            problems.append(f"Install {tool} or check its path.")
+
+    rules = None
+    if tools["rex"]:
+        check = subprocess.run(
+            ["rex", "config", "check", "--json"], capture_output=True, text=True
         )
+        if not check.returncode:
+            try:
+                report = json.loads(check.stdout)
+                if not report.get("settings_incomplete") and isinstance(
+                    report.get("resume_rules"), list
+                ):
+                    rules = [
+                        entry["rule"]["command"] for entry in report["resume_rules"]
+                    ]
+            except (ValueError, KeyError, TypeError, AttributeError):
+                pass
+        if rules is None:
+            problems.append("Could not verify Rex rules. Run rex config check.")
+    expected = {
+        "codex": ["codex", "resume", {"match": "uuid"}],
+        "agy": ["agy", "--conversation", {"match": "uuid"}],
+        "opencode": ["opencode", "--session", {"match": "id"}],
+    }
+    rows = []
+    search = os.pathsep.join(
+        p for p in os.get_exec_path() if os.path.realpath(p) != os.path.realpath(bindir)
+    )
+    for app in APPS:
+        wrapper = bindir / app
         real = shutil.which(app, path=search)
-        print(app, real or "missing")
-        if app not in installed.get("agents", []):
+        details.append(f"{app}: {real or 'missing'}")
+        if app not in agents:
+            if not agents:
+                rows.append((app, "CLI found" if real else "CLI not found"))
             continue
         active = shutil.which(app) == str(wrapper) and wrapper.is_file()
-        if not active or not real or os.path.realpath(real) == str(wrapper):
-            print(app, "launcher or underlying executable missing from PATH")
-            ok = False
-            continue
-        print(app, "launcher active")
-        with open(real, "rb") as f:
-            if f.read(2) == b"#!":
-                print(
-                    "Warning: script launcher. If it spawns a child instead of exec, session tracking may fail."
-                )
-    for name, expected in installed.get("hashes", {}).items():
+        if not active:
+            launcher = "launcher inactive"
+            problems.append(f"Check command -v {app} in a new Rex tab.")
+        elif not real or os.path.realpath(real) == str(wrapper):
+            launcher = "CLI missing"
+            problems.append(f"Install {app} or add it to PATH.")
+        else:
+            launcher = "launcher active"
+            with open(real, "rb") as f:
+                if f.read(2) == b"#!":
+                    details.append(
+                        f"{app} uses a script launcher. Child processes may prevent tracking."
+                    )
+        if rules is None:
+            trust = "rule unchecked"
+        elif expected[app] in rules:
+            trust = "rule configured"
+        else:
+            trust = "rule missing or customized"
+            problems.append(f"Check the resume rule for {app} with rex config check.")
+        rows.append((app, f"{launcher:<18} {trust}"))
+    for name, expected_hash in installed.get("hashes", {}).items():
         file = root / name
-        if not file.is_file() or digest(file.read_bytes()) != expected:
-            print("Missing or modified:", file)
-            ok = False
-    if not shutil.which("rex"):
-        return 1
-    result = subprocess.run(["rex", "config", "check"])
-    return result.returncode or int(not ok)
+        if not file.is_file() or digest(file.read_bytes()) != expected_hash:
+            problems.append(f"Review missing or modified file {name}.")
+
+    print(f"Rex Agent Resume  ·  {mode}")
+    print(
+        f"Rex pane {'detected' if pane else 'missing'}  ·  OSC 7577 {'available' if token else 'unavailable'}"
+    )
+    print()
+    for app, label in rows:
+        print(f"  {app:<10} {label}")
+    print()
+    if problems:
+        for problem in problems:
+            print(f"! {problem}")
+    elif not agents:
+        print("Next: ./rex-agent-resume install --dry-run")
+    else:
+        print(
+            "Checks passed. Verify a live pane with ./rex-agent-resume status <block-id>."
+        )
+    if verbose:
+        print("\n" + "\n".join(details))
+        if tools["rex"]:
+            full = subprocess.run(
+                ["rex", "config", "check"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            print(full.stdout.rstrip())
+    return int(bool(problems))
 
 
 def status(block):
@@ -325,7 +398,12 @@ def main():
                 nargs="+",
                 help="default: installed Codex and agy",
             )
-    sub.add_parser("doctor")
+    sub.add_parser("doctor").add_argument(
+        "-v",
+        "--verbose",
+        action="store_true",
+        help="show paths, launcher warnings and full Rex diagnostics",
+    )
     sub.add_parser("status").add_argument(
         "block", nargs="?", default=os.getenv("REX_BLOCK")
     )
@@ -333,7 +411,7 @@ def main():
     if args.action == "status":
         return status(args.block)
     if args.action == "doctor":
-        return doctor()
+        return doctor(args.verbose)
     configure(args.action == "uninstall", getattr(args, "agents", None), args.dry_run)
     return 0
 

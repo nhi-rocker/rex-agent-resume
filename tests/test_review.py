@@ -86,14 +86,50 @@ class Configuration(Sandbox):
             p.chmod(0o700)
 
         executable("rex")
+        rule = {"rule": {"command": ["agy", "--conversation", {"match": "uuid"}]}}
+        (self.home / "rex").write_text(
+            "#!/bin/sh\necho '" + json.dumps({"resume_rules": [rule]}) + "'\n"
+        )
         with redirect_stdout(io.StringIO()) as output:
             self.assertNotEqual(manage.doctor(), 0)
             executable("agy")
-            self.assertEqual(manage.doctor(), 0)
+            self.assertEqual(manage.doctor(verbose=True), 0)
             os.environ["REX_BLOCK"] = "bogus"
             self.assertNotEqual(manage.doctor(), 0)
         self.assertIn("script launcher", output.getvalue())
         self.assertNotIn("fixture", output.getvalue())
+
+    def test_custom_launcher_summary_checks_each_rule(self):
+        directory = self.home / ".config/rex/bin"
+        directory.mkdir(parents=True)
+        os.environ.update(
+            PATH=f"{directory}:{self.home}:/bin:/usr/bin",
+            REX_BLOCK="block:demo",
+            OSC7577_TOKEN="private-token",
+        )
+        for f in [directory / "agy", self.home / "agy", self.home / "rex"]:
+            f.write_text("#!/bin/sh\n")
+            f.chmod(0o700)
+        for command, rc in [
+            (["agy", "--conversation", {"match": "uuid"}], 0),
+            (["agy", "--wrong", {"match": "uuid"}], 1),
+        ]:
+            rules = {"resume_rules": [{"rule": {"command": command}}]}
+            (self.home / "rex").write_text(
+                "#!/bin/sh\necho '" + json.dumps(rules) + "'\n"
+            )
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(manage.doctor(), rc)
+            summary = out.getvalue()
+            self.assertIn("Custom launchers", summary)
+            self.assertIn("rule missing" if rc else "rule configured", summary)
+            for hidden in (
+                "private-token",
+                str(self.home),
+                "resume_rules",
+                "No installation found",
+            ):
+                self.assertNotIn(hidden, summary)
 
 
 class Discovery(Sandbox):

@@ -24,7 +24,7 @@ Use a Mac with Rex, a zsh login shell, `/usr/bin/python3`, and `/usr/sbin/lsof`.
 rex config check
 ```
 
-Run `doctor` from a Rex login shell. It exits nonzero outside a direct Rex pane, if the token or required tools are missing, if an installed launcher or underlying executable is unavailable, or if the Rex config check fails.
+Run `doctor` from a Rex login shell. The summary checks each installed launcher and its expected resume command against Rex’s configured rules. Use `doctor --verbose` for executable paths, script launcher warnings, and the full Rex configuration report. It exits nonzero outside a direct Rex pane, if the token or required tools are missing, if an installed launcher or underlying executable is unavailable, or if the expected rule is missing, customized beyond recognition, or unreadable.
 
 If the check succeeds, run `rex config reload` and open **a new Rex tab**. The default install detects Codex and agy on PATH. To select integrations explicitly, use this in place of the default install.
 
@@ -51,7 +51,7 @@ A record is not a guarantee of successful recovery. Keep the original project di
 ## Scope and limits
 
 - Launch directly in Rex. The launchers skip tracking under tmux and GNU Screen.
-- Codex and agy discovery follows the launch PID. Symlinks and shims that use `exec` work when the resulting process holds the session file. A launcher that spawns another process to hold that file is unsupported. `doctor` warns about script launchers. Use a direct executable when available.
+- Codex and agy discovery follows the launch PID. Symlinks and shims that use `exec` work when the resulting process holds the session file. A launcher that spawns another process to hold that file is unsupported. `doctor --verbose` warns about script launchers. Use a direct executable when available.
 - Only new interactive launches in Rex are eligible. Already running panes are left alone. There is no login-time replay of old commands.
 - Codex uses `--no-daemon` so the pane owns its rollout. Bare launches, multiword prompts, `resume`, and `fork` are supported. A CLI without that flag needs an upgrade or removal of this integration.
 - agy supports bare launches, `-i`, `--prompt-interactive`, `--continue`, and explicit conversation arguments, including `--conversation=ID` and `--prompt-interactive=TEXT`. The presence directory must be in its default location.
