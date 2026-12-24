@@ -71,15 +71,21 @@ def run_test(home):
     src.write_text(STUB.replace("UUID", sid))
     subprocess.run(["/usr/bin/cc", str(src), "-o", str(home / "agy")], check=True)
 
-    def cli(*args):
-        return subprocess.check_output(
+    def cli(*args, starting=False):
+        result = subprocess.run(
             [rex, "--server", endpoint, "--autostart=false", *args],
             env=env,
             cwd=home,
             text=True,
             timeout=5,
-            stderr=subprocess.PIPE,
+            capture_output=True,
         )
+        if starting and result.returncode == 4:
+            return None
+        if result.returncode:
+            detail = result.stderr.strip() or f"exit {result.returncode}"
+            raise SystemExit(f"rex {args[0]}: {detail}")
+        return result.stdout
 
     def wait_for(server, check, description):
         until = time.monotonic() + 20
@@ -90,7 +96,7 @@ def run_test(home):
                 value = check()
                 if value:
                     return value
-            except (FileNotFoundError, subprocess.CalledProcessError):
+            except FileNotFoundError:
                 pass
             time.sleep(0.2)
         raise SystemExit(
@@ -121,7 +127,7 @@ def run_test(home):
             try:
                 wait_for(
                     server,
-                    lambda: sock.exists() and cli("ls", "--json"),
+                    lambda: sock.exists() and cli("ls", "--json", starting=True),
                     "isolated Rex startup",
                 )
                 yield server
@@ -131,13 +137,12 @@ def run_test(home):
                     server.wait(timeout=15)
 
     with private_server() as server:
+        # Use the test server's SHELL. Rex only accepts --shell with a command.
         cli(
             "new",
             "test",
             "-c",
             str(home),
-            "--shell",
-            "/bin/zsh",
             "--env",
             f"ZDOTDIR={home}",
             "--env",
