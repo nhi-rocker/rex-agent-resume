@@ -13,7 +13,7 @@ import time
 import uuid
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[1]
+ROOT = HERE.parent
 
 
 def python_id(paths):
@@ -133,7 +133,7 @@ def compare(home, baseline, runs, workers):
     os.environ.pop("REX_BENCH_WORKER", None)
     if not baseline:
         candidates["Blood"] = [
-            str(HERE.parents[1] / "native/out/rex-agent-resume"),
+            str(ROOT / "native/out/rex-agent-resume"),
             "__bench",
         ]
     for name, cmd in candidates.items():
@@ -171,7 +171,7 @@ def compare(home, baseline, runs, workers):
                     "-Wall",
                     "-Wextra",
                     "-Werror",
-                    str(HERE.parents[1] / "native/macos.c"),
+                    str(ROOT / "native/macos.c"),
                     "-o",
                     str(library),
                 ],

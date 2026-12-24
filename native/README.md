@@ -26,4 +26,4 @@ The zsh entrypoint builds `native/out/rex-agent-resume` on first use and when so
 
 Run `./rex-agent-resume update --local` after pulling v0.2.0 and building. The updater checks the prior manifest, retains the stored modes and replaces an unmodified managed `runtime.py` with the native binary. Manually installed launchers are independent. If you need to roll back, uninstall with **this** checkout before reinstalling the older release.
 
-See the [agent guide](../docs/agents.md) for supported invocation forms and [the benchmark](../experiments/blood/README.md) for methodology. The earlier discovery benchmark is not an end-to-end performance claim for this binary.
+See the [agent guide](../docs/agents.md) for supported invocation forms and [the benchmark](../benchmarks/README.md) for methodology. The earlier discovery benchmark is not an end-to-end performance claim for this binary.

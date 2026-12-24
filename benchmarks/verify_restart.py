@@ -57,7 +57,7 @@ def run_test(home):
         PATH=f"{home}:/usr/bin:/bin:/usr/sbin",
         REX_CONFIG=str(config),
     )
-    shutil.copy(HERE.parents[1] / "native/out/rex-agent-resume", home / "discovery")
+    shutil.copy(HERE.parent / "native/out/rex-agent-resume", home / "discovery")
     shutil.copy(HERE / "agy-blood", home / "agy-blood")
     (home / ".zshenv").write_text(
         'export HOME="$ZDOTDIR" PATH="$ZDOTDIR:/usr/bin:/bin:/usr/sbin"\n'

@@ -2,7 +2,7 @@
 # Opt-in launch from this directory. Do not shadow agy or stack resume reporters.
 path=("${(@)path:#$HOME/.local/share/rex-agent-resume/bin}")
 path=("${(@)path:#$HOME/.config/rex/bin}")
-helper="${0:A:h}/../../native/out/rex-agent-resume"
+helper="${0:A:h}/../native/out/rex-agent-resume"
 [[ -x "$helper" ]] || helper="${0:A:h}/discovery"
 if [[ -t 0 && -t 1 && ${REX_BLOCK-} == block:* && -n ${OSC7577_TOKEN-} &&
       -z ${TMUX-} && -z ${STY-} && -x "$helper" ]]; then

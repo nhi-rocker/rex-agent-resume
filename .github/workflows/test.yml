@@ -36,4 +36,4 @@ jobs:
           mkdir -p out
           blood build resume.main -o out/rex-agent-resume
       - run: /usr/bin/python3 -m unittest discover -s tests -v
-      - run: /usr/bin/python3 -I experiments/blood/verify_monitor.py
+      - run: /usr/bin/python3 -I benchmarks/verify_monitor.py
