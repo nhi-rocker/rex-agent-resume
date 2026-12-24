@@ -1,5 +1,7 @@
 # Agent Resume for Rex Lua
 
+[Dashboard](../README.md) · [Agent setup](../docs/agents.md) · [Verify and troubleshoot](../docs/troubleshooting.md)
+
 Use Rex’s built-in Lua runtime to inspect a pane or watch resume events. No Python, agent wrapper, or additional server is needed for these tools. They can run alongside the Python launchers.
 
 ## Live dashboard
@@ -94,7 +96,7 @@ require("agent_resume").setup {
 | `detect_opencode` | Enables detection on Rex’s built-in `opencode --session <id>` rule. |
 | `codex_no_daemon` | Allows native Codex reports to retain `--no-daemon`. Launch with `codex --no-daemon` yourself. |
 
-[Detection rules](https://www.superlogical.com/rex/docs/customize/resume-rules) authorize Rex to relaunch matching foreground commands automatically. They match the **original arguments**. They cannot recover a new ID from a bare `agy` or `opencode` launch or follow an in-app conversation switch. A native report takes precedence. For bare launches, see the [managed launchers](../README.md#agent-specific-options).
+[Detection rules](https://www.superlogical.com/rex/docs/customize/resume-rules) authorize Rex to relaunch matching foreground commands automatically. They match the **original arguments**. They cannot recover a new ID from a bare `agy` or `opencode` launch or follow an in-app conversation switch. A native report takes precedence. For bare launches, see the [managed launchers](../docs/agents.md#agent-specific-options).
 
 ## Remove
 
