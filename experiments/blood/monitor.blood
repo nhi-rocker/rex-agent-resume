@@ -1,0 +1,47 @@
+namespace discovery
+
+fn action(id: str) -> str {
+    if id.is_empty() { return "clear=1" }
+    let exe = std.enc.base64_str("agy", .Standard)
+    let flag = std.enc.base64_str("--conversation", .Standard)
+    let arg = std.enc.base64_str(id, .Standard)
+    "argv=$exe,$flag,$arg"
+}
+
+fn report(pid: i64, id: str, token: str) -> str needs { Darwin } {
+    let body = "pid=$pid:time=${Darwin.now()}:${action(id)}"
+    let digest = std.bytes.Bytes.zeroed(32)
+    if Darwin.hash("$body:$token", mut digest.slice_mut(0, 32)) != 1 { return "" }
+    let mac = std.enc.hex_str(digest)
+    "\x1b]7577;$body:mac=$mac\x1b\\"
+}
+
+fn monitor(directory: str) -> u8 needs { Darwin, std.sys.Env, std.sys.Stdio } {
+    let token = std.os.env("OSC7577_TOKEN") ?? ""
+    if token.is_empty() || directory.is_empty() { return 2 }
+    let pid = Darwin.start()
+    if pid < 0 { return 2 }
+    if pid == 0 { return 0 }
+    let last: str = ""
+    let uncertain = false
+    while Darwin.alive(1000) == 1 {
+        let .Some(id) = scan(directory) else { continue }
+        // Ignore a one-scan gap during a switch. A persistently ambiguous
+        // scan must not keep pointing Rex at the previous conversation.
+        if id.is_empty() && !uncertain {
+            uncertain = true
+            continue
+        }
+        uncertain = false
+        if id == last { continue }
+        let frame = report(pid, id, token)
+        if frame.is_empty() || Darwin.alive(0) != 1 { break }
+        try {
+            std.sys.Stdio.write_out(frame)?
+        } catch {
+            std.sys.IoError { .. } => { return 2 }
+        }
+        last = move id
+    }
+    0
+}

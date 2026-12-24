@@ -2,6 +2,10 @@ namespace discovery
 
 extern service Darwin {
     fn paths(mut output: [u8]) -> i64 = "parent_paths";
+    fn start() -> i64 = "start_monitor";
+    fn alive(ms: u32) -> i32 = "owner_alive";
+    fn now() -> i64 = "timestamp_seconds";
+    fn hash(input: [u8], mut digest: [u8]) -> i32 = "system_sha256";
 }
 
 // None means the process could not be inspected reliably. An empty string

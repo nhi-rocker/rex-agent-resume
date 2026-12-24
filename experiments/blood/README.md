@@ -1,10 +1,45 @@
-# Finding an agy session without spawning lsof
+# An experimental Blood resume monitor for agy
 
 What costs more in a Rex resume monitor, matching a conversation ID or finding the process’s open files? This macOS experiment compares the existing Python implementation, the same Python matcher with a native file reader, and a Blood prototype using the same reader.
 
-All data is synthetic. The harness holds files open in its own process. No running agent, Rex session, credentials or real conversation data is required.
+All benchmark data is synthetic. The harness holds files open in its own process. No running agent, Rex session, credentials or real conversation data is required.
 
-## Reproduce
+## Try the monitor
+
+This branch includes a standalone macOS launcher. It does not install a wrapper, edit Rex config, or replace the Python implementation. From this directory, build and run the terminal tests first.
+
+```sh
+blood test --release && blood check && blood lint &&
+blood build discovery.main -o ./discovery &&
+/usr/bin/python3 -I verify_monitor.py -v
+```
+
+The tests run a fake agy in two pseudo-terminals using different random terminal tokens and the same working directory. They compare reports against Python, switch conversations, check stale-record clearing and verify that the terminal closes promptly. No model calls are made.
+
+### Optional live test
+
+In a fresh Rex tab with an existing trust rule for `agy --conversation <uuid>`, launch a **new** test conversation. The underlying agy must be on PATH. Avoid running other agy resume hooks at the same time.
+
+```sh
+echo "$REX_BLOCK"
+./agy-blood
+```
+
+From another pane in this directory, check the first pane’s ID after agy has opened a conversation:
+
+```sh
+../../rex-agent-resume status 'block:REPLACE_ME'
+```
+
+A trusted record validates registration. Confirm the ID locally before testing a restart. The restore command runs ordinary `agy`, so the next session will use whatever integration your shell normally provides. This experiment does not install itself on subsequent launches.
+
+### Design
+
+The zsh launcher runs a helper and then replaces itself with agy. The helper forks once in a single-threaded process, detaches from the agent’s process group and registers a macOS kqueue exit event before allowing the launcher to continue. It only monitors the original launcher PID. The helper checks once a second, reports only changes, and uses the system CommonCrypto SHA-256 implementation to authenticate [OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume) reports. The token stays out of the command line. No Python interpreter or lsof process runs on this path.
+
+Two consecutive successful scans without a unique lock clear an existing report. A failed scan does not count as an empty result. The helper exits when the agent dies. Headless commands, redirected input/output, nested tmux or screen sessions, and launches outside Rex pass through.
+
+## Reproduce the discovery benchmark
 
 Use Apple Silicon, the Xcode Command Line Tools and [Blood](https://github.com/anomalyco/blood#get-started). Run from this directory.
 
@@ -45,4 +80,4 @@ Changing the file reader alone gave Python a 56× faster warm scan. Using Blood 
 
 The original monitor waits 2 seconds before discovery and 12 seconds between subsequent checks. This benchmark measures work per scan, not time to resume, and those waits still dominate user-visible latency. Blood’s lower memory use may matter more when many sessions are open.
 
-This is a discovery experiment only. The worker does not watch arbitrary PIDs, handle the detached launcher's lifecycle, register a resume record, or replace the shipping runtime. Production use would also require testing permissions, descriptor churn and PID lifetime with the actual agents.
+The discovery benchmark above was measured before the monitor was added and excludes registration and lifecycle overhead. Production use would require testing permissions, descriptor churn, restarts and PID lifetime with the actual agent in Rex.
