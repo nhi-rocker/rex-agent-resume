@@ -8,6 +8,7 @@ import sys
 from unittest.mock import patch
 
 import manage
+import runtime
 from test_resume import Sandbox
 
 
@@ -113,3 +114,34 @@ class CodexModes(Sandbox):
             self.command("install", "--no-daemon")
         self.assertFalse(self.config.exists())
         self.assertFalse(self.root.exists())
+
+
+class ConfigOverrides(Sandbox):
+    def test_overrides_preserve_values_and_order(self):
+        override = 'shell_environment_policy.set.REX_BLOCK="block:fixture"'
+        for args in [
+            ["-c", override],
+            ["--config", override, "resume", "--last"],
+            ["--config=" + override, "fork"],
+            ["-c=" + override, "start a review"],
+            ["-c" + override],
+            ["-c", override, "--no-daemon", "-c", 'model="example"'],
+            ["--no-daemon", "--config", "value=with spaces=here"],
+        ]:
+            with self.subTest(args=args):
+                want = args if "--no-daemon" in args else ["--no-daemon", *args]
+                self.assertEqual(runtime.plan("codex", args), (want, ""))
+
+    def test_overrides_do_not_opt_in_unrelated_commands(self):
+        for args in [
+            ["-c"],
+            ["--config="],
+            ["-c", "no-value"],
+            ["-c", "--remote=test"],
+            ["-c", "x=y", "exec", "say hello"],
+            ["--config=x=y", "login"],
+            ["-c", "x=y", "--remote", "unix://"],
+            ["--no-daemon", "-c", "x=y", "--help"],
+        ]:
+            with self.subTest(args=args):
+                self.assertEqual(runtime.plan("codex", args), (args, None))

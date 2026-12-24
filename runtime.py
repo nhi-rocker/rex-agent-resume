@@ -160,6 +160,32 @@ def new_id():
     return f"ses_{stamp:012x}{suffix}"
 
 
+def codex_command(args):
+    """Look past leading overrides for routing only. Never rebuild or save their values."""
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == "--no-daemon":
+            i += 1
+            continue
+        if arg in ("-c", "--config"):
+            i += 1
+            if i == len(args):
+                return None
+            value = args[i]
+        elif arg.startswith("--config="):
+            value = arg[len("--config=") :]
+        elif arg.startswith("-c"):
+            value = arg[2:].removeprefix("=")
+        else:
+            break
+        key, separator, _ = value.partition("=")
+        if not separator or not key.strip() or key.startswith("-"):
+            return None
+        i += 1
+    return args[i:]
+
+
 def plan(app, args):
     """Conservative allowlist. Pass unrecognized CLI forms through unchanged."""
     if app == "opencode":
@@ -188,7 +214,9 @@ def plan(app, args):
             if flag in flags and value:
                 return args, ""
     if app == "codex":
-        rest = args[1:] if args[:1] == ["--no-daemon"] else args
+        rest = codex_command(args)
+        if rest is None:
+            return args, None
         if (
             not rest
             or rest[0] in ("resume", "fork")

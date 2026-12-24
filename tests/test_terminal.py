@@ -96,7 +96,12 @@ int main(int argc, char **argv) {
             pid, fd = pty.fork()
             if not pid:
                 os.chdir(self.home)
-                os.execv(str(bindir / app), [app])
+                args = [app]
+                if app == "codex":
+                    args.extend(
+                        ["-c", 'shell_environment_policy.set.REX_BLOCK="block:fixture"']
+                    )
+                os.execv(str(bindir / app), args)
             children.append((app, pid, fd, sid))
         for app, pid, fd, sid in children:
             with self.subTest(app=app):
@@ -120,6 +125,15 @@ int main(int argc, char **argv) {
                 self.assertEqual(
                     hashlib.sha256(body + b":fixture").hexdigest().encode(), mac
                 )
+                if app == "codex":
+                    self.assertEqual(
+                        data.splitlines()[:3],
+                        [
+                            b"--no-daemon",
+                            b"-c",
+                            b'shell_environment_policy.set.REX_BLOCK="block:fixture"',
+                        ],
+                    )
                 if app == "opencode":
                     sid = data.splitlines()[1].decode()
                     self.assertRegex(sid, r"^ses_[A-Za-z0-9]{26}$")

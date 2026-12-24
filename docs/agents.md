@@ -67,6 +67,7 @@ Start with plain `codex` in a new Rex pane, save a conversation with `/rename re
 
 - **When to use `--no-daemon`:** Useful when separate agent processes need their own pane environment. Plain `codex` keeps its normal settings.
 - **When to use `compat`:** Only if native reporting is unavailable. It reports a minimal resume command and cannot replay arbitrary launch settings.
+- **Using config overrides:** In compatibility mode, you can launch with leading `-c key=value` or `--config key=value` options, including repeated overrides. For example, `codex -c check_for_update_on_startup=false`. The launcher forwards the original arguments to Codex. **Rex resumes the conversation with the normal configuration.** The helper sends only `codex resume <thread-id>`. If your overrides affect permissions, project access or model choice, check those settings before continuing after a restart.
 - **Combining agents:** Passing `--no-daemon` or `--codex-mode` without `--agents` selects only `codex` (disabling automatic `agy` detection). To include other agents, pass the full selection, for example:
   ```sh
   ./rex-agent-resume install --agents codex agy --codex-mode no-daemon
@@ -131,10 +132,10 @@ The installer respects `ZDOTDIR`, `XDG_CONFIG_HOME`, and `REX_CONFIG`, and refus
 - **New interactive launches only:** Already-running panes are untouched, and old commands are not replayed at login.
 - **PID ownership:** Codex compatibility and `agy` discovery follow the launch PID. Symlinks and `exec` shims work when the resulting process holds the session file; wrappers that spawn a separate process to hold that file are unsupported (`doctor --verbose` warns on script launchers—prefer a direct executable).
 - **Supported command forms:**
-  - **Codex (`compat`):** Bare launches, a single multiword prompt, `resume`, and `fork` (injects `--no-daemon`; CLIs without that flag need an upgrade or removal of this integration).
+  - **Codex (`compat`):** Bare launches, a single multiword prompt, `resume`, and `fork`, optionally preceded by `-c` or `--config` overrides (injects `--no-daemon`; CLIs without that flag need an upgrade or removal of this integration).
   - **agy:** Bare launches, `-c` / `--continue`, or a single option from `-i`, `--prompt-interactive`, `-r`, `--resume`, or `--conversation` (including `--flag=value` forms). The presence directory must be in its default location.
   - **OpenCode:** Bare launches and a standalone `-s ID`, `--session ID`, or `--session=ID`. Does not infer an ID from the last conversation used in a directory.
-  - **All other forms pass through untouched and untracked** (no resume helper is started)—for example, combining flags or passing extra model/permission flags to wrapped `agy` or `opencode`, or passing leading flags or a single-word prompt to Codex `compat`.
+  - **All other forms pass through untouched and untracked** (no resume helper is started)—for example, combining flags or passing extra model/permission flags to wrapped `agy` or `opencode`, or passing other leading flags or a single-word prompt to Codex `compat`.
 - **Minimal resume commands:** When a wrapped launch is tracked, the reported resume command contains only the program, resume flag, and session ID. Original prompts and trailing arguments (such as extra flags after `codex resume` or `codex fork`) are not replayed.
 - **Ambiguous detection:** If a single session cannot be uniquely identified, no new report is sent and a previous record may remain selected. Confirm the ID after switching sessions.
 
