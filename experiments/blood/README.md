@@ -16,6 +16,10 @@ blood build discovery.main -o ./discovery &&
 
 The tests run a fake agy in two pseudo-terminals using different random terminal tokens and the same working directory. They compare reports against Python, switch conversations, check stale-record clearing and verify that the terminal closes promptly. No model calls are made.
 
+### Isolated restart test
+
+Run `/usr/bin/python3 -I verify_restart.py` in a normal terminal after building. It uses a temporary Rex socket, state directory, home and compiled agy stand-in. It checks that Rex selects the report, stops only the server process it started, then starts it again and compares the recovered block ID and arguments. It does not restart your working Rex server or use a paid agent.
+
 ### Optional live test
 
 In a fresh Rex tab with an existing trust rule for `agy --conversation <uuid>`, launch a **new** test conversation. The underlying agy must be on PATH. Avoid running other agy resume hooks at the same time.
