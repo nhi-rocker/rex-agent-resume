@@ -2,7 +2,7 @@
 
 **Which coding agents will come back after a restart?** See which panes have a trusted resume record in [Rex](https://www.superlogical.com/rex/docs/features/session-restore) and which need attention before you reboot.
 
-![Demo dashboard showing five ready panes, one untrusted OpenCode report and one unregistered agy pane](docs/dashboard.svg)
+![Six panes ready and two to check. OpenCode and agy each have one ready pane and one that needs attention.](docs/dashboard.svg)
 
 ## Try the live dashboard
 

@@ -216,8 +216,8 @@ rex.block.call = function(_,method)
 end
 require("dashboard")
 assert(output:find("Ctrl-C to exit",1,true) and not output:find("other pane"),output)
-assert(output:find("DEMO") and output:find("5 ready") and output:find("2 to check"),output)
-assert(output:find("agy 1/2") and output:find("OpenCode 0/1"),output)
+assert(output:find("DEMO") and output:find("6 ready") and output:find("2 to check"),output)
+assert(output:find("agy 1/2") and output:find("OpenCode 1/2"),output)
 """)
 
     def test_audit_lists_unidentified_panes_without_raw_process_details(self):

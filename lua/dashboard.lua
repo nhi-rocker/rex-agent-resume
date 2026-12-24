@@ -192,6 +192,7 @@ if demo then
     {"API review","17ac04","agy","missing"},
     {"Build pipeline","9dab47","agy","ready"},
     {"Search indexing","c30f25","fx","ready"},
+    {"Mobile app","f45de2","OpenCode","ready"},
     {"Release notes","b6ae90","Pi","ready"},
     {"Web app","a954be","Claude","ready"},
     {"Web app","b2813c","OpenCode","blocked"},
