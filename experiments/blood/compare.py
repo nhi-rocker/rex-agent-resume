@@ -34,29 +34,33 @@ def median_ms(fn, runs):
     return statistics.median(timings)
 
 
-def warm_workers(command, expected, runs, count):
-    def ping(child):
-        child.stdin.write(b".")
-        child.stdin.flush()
-        if not select.select([child.stdout], [], [], 5)[0]:
-            raise SystemExit("worker timeout")
-        if child.stdout.readline() != expected:
-            raise SystemExit("unexpected worker response")
+def start_worker(command):
+    return subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        env=dict(os.environ, REX_BENCH_WORKER="1"),
+    )
 
+
+def ping(child, expected):
+    child.stdin.write(b".")
+    child.stdin.flush()
+    if not select.select([child.stdout], [], [], 5)[0]:
+        child.kill()
+        raise SystemExit("worker timeout")
+    if child.stdout.readline() != expected:
+        raise SystemExit("unexpected worker response")
+
+
+def warm_workers(command, expected, runs, count):
     with ExitStack() as stack:
         children = []
         for _ in range(count):
-            child = stack.enter_context(
-                subprocess.Popen(
-                    command,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    env=dict(os.environ, REX_BENCH_WORKER="1"),
-                )
-            )
+            child = stack.enter_context(start_worker(command))
             children.append(child)
-            ping(child)
-        latency = median_ms(lambda: ping(children[0]), runs * 10)
+            ping(child, expected)
+        latency = median_ms(lambda: ping(children[0], expected), runs)
         for child in children:
             child.stdin.close()
         peaks = []
@@ -70,6 +74,38 @@ def warm_workers(command, expected, runs, count):
         print(
             f"  warm round trip: {latency:.3f} ms; median peak RSS per worker ({count} workers): {statistics.median(peaks) / unit:.2f} MiB"
         )
+
+
+def live_cases(command, directory, first, second):
+    """Change real descriptors while one worker stays up. No agents needed."""
+    empty = b"\n"
+    first_id = (first.stem + "\n").encode()
+    second_id = (second.stem + "\n").encode()
+    with start_worker([*command, "--parent", str(directory)]) as child:
+        ping(child, empty)
+        with (
+            (directory.parent / first.name).open("ab"),
+            (directory / "invalid.lock").open("ab"),
+        ):
+            ping(child, empty)
+        with first.open("ab"):
+            ping(child, first_id)
+            with first.open("rb"):
+                ping(child, first_id)
+            with second.open("ab"):
+                ping(child, empty)
+            ping(child, first_id)
+        ping(child, empty)
+        with second.open("rb"):
+            ping(child, second_id)
+            # Force the native reader past its initial 16 KiB output buffer.
+            with ExitStack() as stack:
+                for i in range(100):
+                    stack.enter_context(
+                        (directory.parent / ("n" * 180 + str(i))).open("ab")
+                    )
+                ping(child, second_id)
+        ping(child, empty)
 
 
 def compare(home, baseline, runs, workers):
@@ -110,7 +146,10 @@ def compare(home, baseline, runs, workers):
             f"{name}: {len(cases)} cases passed; startup + one scan: {latency:.3f} ms"
         )
         warm_workers(
-            [*cmd, str(directory), *noise, good], (sid + "\n").encode(), runs, workers
+            [*cmd, str(directory), *noise, good],
+            (sid + "\n").encode(),
+            runs * 10,
+            workers,
         )
     paths = noise + [good]
     warm = median_ms(lambda: python_id(paths), runs * 10)
@@ -118,9 +157,35 @@ def compare(home, baseline, runs, workers):
     if sys.platform == "darwin":
         import runtime
 
+        live = {"Python + lsof": candidates["Python"]}
+        if not baseline:
+            library = home / "paths.dylib"
+            subprocess.run(
+                [
+                    "/usr/bin/clang",
+                    "-dynamiclib",
+                    "-O2",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    str(HERE / "macos.c"),
+                    "-o",
+                    str(library),
+                ],
+                check=True,
+            )
+            live["Python + libproc"] = [
+                *candidates["Python"],
+                "--libproc",
+                str(library),
+            ]
+            live["Blood + libproc"] = candidates["Blood"]
+        for name, cmd in live.items():
+            live_cases(cmd, directory, Path(good), Path(other))
+            print(f"{name}: 10 live descriptor cases passed")
         with ExitStack() as stack:
             for path in paths:
-                stack.enter_context(open(path, "xb"))
+                stack.enter_context(open(path, "ab"))
 
             def list_files():
                 return subprocess.check_output(
@@ -155,6 +220,18 @@ def compare(home, baseline, runs, workers):
             print(
                 f"Python: warm scan including lsof (own process): {median_ms(poll, runs):.3f} ms"
             )
+
+            print("Same parent, 101 fixture files open, including descriptor lookup:")
+            for name, cmd in live.items():
+                command = [*cmd, "--parent", str(directory)]
+                expected = (sid + "\n").encode()
+
+                def once():
+                    if subprocess.check_output(command, timeout=10) != expected:
+                        raise SystemExit("wrong session in cold scan")
+
+                print(f"{name} startup + live scan: {median_ms(once, runs):.3f} ms")
+                warm_workers(command, expected, runs, workers)
 
 
 if __name__ == "__main__":

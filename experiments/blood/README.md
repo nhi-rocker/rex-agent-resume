@@ -1,47 +1,48 @@
-# Does a native helper make Rex session discovery faster?
+# Finding an agy session without spawning lsof
 
-This experiment isolates **one operation** from the agy monitor in `runtime.py`. Given the canonical presence directory and the paths open in one process, return the unique lowercase UUID of an immediate `.lock` file, or an empty line on ambiguity. The inputs are synthetic. No live Rex sessions, agent CLIs, or terminal tokens are needed.
+What costs more in a Rex resume monitor, matching a conversation ID or finding the process’s open files? This macOS experiment compares the existing Python implementation, the same Python matcher with a native file reader, and a Blood prototype using the same reader.
 
-## Run
+All data is synthetic. The harness holds files open in its own process. No running agent, Rex session, credentials or real conversation data is required.
 
-From this directory on macOS, measure the Python baseline first.
+## Reproduce
 
-```sh
-/usr/bin/python3 -I compare.py --baseline
-```
-
-With the [Blood toolchain](https://github.com/anomalyco/blood#get-started) on PATH, run the comparison. The prototype follows the [pre-alpha language guide](https://github.com/anomalyco/blood/blob/dev/skills/blood/SKILL.md). Record the compiler version alongside results.
+Use Apple Silicon, the Xcode Command Line Tools and [Blood](https://github.com/anomalyco/blood#get-started). Run from this directory.
 
 ```sh
 blood --version
-blood test && blood check && blood lint &&
+blood test --release && blood check && blood lint &&
 blood build discovery.main -o ./discovery &&
-/usr/bin/python3 -I compare.py
+/usr/bin/python3 -I compare.py --runs 31 --workers 20
 ```
 
-Both programs must pass the same 12 cases, including duplicate descriptors, two distinct conversations, malformed UUIDs and unrelated directories. Timings are medians after one warm-up. Set `--runs 50` to increase the default of 15. The warm parser loops use ten times that many samples.
+For a quick Python-only baseline without Blood, use `/usr/bin/python3 -I compare.py --baseline`. Run the harness rather than invoking a worker from your shell. Each native scan inspects the worker’s direct parent.
 
-## Reading the results
+## What gets measured
 
-- Startup measures a fresh process plus a scan of 101 synthetic paths. Python imports the shipped runtime. Blood runs the built executable.
-- The long-lived Python monitor pays startup once. For steady state the harness holds those 101 files open, measures `lsof` on itself, parses a captured listing in memory, then calls the real Python poll. Independent medians need not add up.
-- Do not compare Blood startup directly with a warm Python poll. Blood does not yet enumerate descriptors, track process exit, write OSC reports or perform cryptography.
+- **Python + lsof** calls the shipping `runtime.current("agy", pid)`. It launches `lsof` and processes its output on every scan.
+- **Python + libproc** loads the same C adapter as Blood using `ctypes`, then passes paths to the shipping `runtime.discover`. This control isolates the effect of dropping the subprocess.
+- **Blood + libproc** calls the adapter via an extern service and performs its own UUID matching.
 
-If listing descriptors dominates, the interesting follow-up is a native descriptor lookup versus `lsof`, with the same process and open files. A faster parser alone would have little effect. Measure resident memory and CPU separately before considering any change to the live launcher.
+[macos.c](macos.c) uses the SDK’s descriptor and vnode structures. It checks the process’s open file descriptors and returns NUL-delimited paths to the worker. A short read or a failed query fails the scan. [native.blood](native.blood) grows its buffer from 16 KiB up to 16 MiB before giving up. [main.blood](main.blood) accepts only one unique lowercase UUID lock directly under the fixture directory.
 
-## First run on Apple Silicon
+The harness checks 12 path-only cases in each language. Then it runs 10 live checks per implementation, opening and closing real files under a persistent worker. These cover an empty session, unrelated files, duplicate descriptors, ambiguous sessions, switching IDs and a listing larger than the initial buffer.
 
-macOS 27.3.1, system Python 3.9.6, Blood 0.0.22, Python runtime from commit `715dc85`. Reproduce after building with `/usr/bin/python3 -I compare.py --runs 31 --workers 20`.
+For timing, the same parent keeps 101 fixture files open. Cold timings include launching the executable and waiting for exit. For warm timings, the harness starts 20 workers per implementation, warms each one, and times 31 sequential request/response cycles on one while the others wait. Each ping includes pipe I/O, descriptor enumeration and ID selection. The separate parser-only test uses ten times as many warm samples. All timings are medians after warm-up.
 
-| Measurement | Python | Blood |
-| --- | ---: | ---: |
-| Correct results | 12/12 | 12/12 |
-| Fresh process through exit, including one scan | 91.103 ms | 2.372 ms |
-| Warm request and response, including pipe I/O | 0.303 ms | 0.009 ms |
-| Median peak RSS per worker | 21.02 MiB | 1.67 MiB |
+RSS is the median peak resident set reported by `wait4` for each worker. It includes shared pages and does not measure total private memory or the separate lsof process. The test does not measure idle CPU, simultaneous polling throughput or the memory used by agents.
 
-The Blood executable was 168,470 bytes. The harness started 20 workers of each implementation in turn, kept all 20 alive, and timed 310 serial requests to one of them. Each request rescans the same arguments and returns the ID. Memory comes from each process’s `wait4` high-water mark. These figures include shared pages, so multiplying by 20 would overstate the total private memory. They describe the discovery workers, not 20 complete agents.
+## Results on one Mac
 
-The shipping Python poll took 26.736 ms. Running `lsof` alone took 25.991 ms, and processing the same kind of captured output in Python took 0.420 ms. The difference in worker startup and memory is worth exploring. The hot path still spends most of its time outside the parser.
+macOS 27.3.1, arm64, system Python 3.9.6, Blood 0.0.22, shipping runtime at `715dc85`. Blood executable size was 185,334 bytes.
 
-The workloads are equivalent at the input/output boundary. Python imports the complete runtime and resolves paths on each request. Blood is a specialized scanner given a pre-resolved directory. These are implementation measurements on one machine, not a general comparison of languages. Idle CPU and total private memory remain unmeasured.
+| Implementation | Startup + live scan | Warm live scan | Peak RSS per worker |
+| --- | ---: | ---: | ---: |
+| Python + lsof | 121.490 ms | 28.495 ms | 20.86 MiB |
+| Python + libproc | 96.612 ms | 0.505 ms | 21.16 MiB |
+| Blood + libproc | 2.834 ms | 0.169 ms | 1.70 MiB |
+
+Changing the file reader alone gave Python a 56× faster warm scan. Using Blood with the same native adapter cut another 0.336 ms per scan (about 3×). The combined result was about 169× faster than the original scan. An earlier run of the same workload produced 27.656, 0.509 and 0.168 ms respectively.
+
+The original monitor waits 2 seconds before discovery and 12 seconds between subsequent checks. This benchmark measures work per scan, not time to resume, and those waits still dominate user-visible latency. Blood’s lower memory use may matter more when many sessions are open.
+
+This is a discovery experiment only. The worker does not watch arbitrary PIDs, handle the detached launcher's lifecycle, register a resume record, or replace the shipping runtime. Production use would also require testing permissions, descriptor churn and PID lifetime with the actual agents.

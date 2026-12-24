@@ -1,4 +1,8 @@
 Package {
     name: "discovery"
     entry: "discovery.main"
+    ffi: Ffi {
+        symbols: ["parent_paths"]
+        macos: Link { c_sources: ["macos.c"] }
+    }
 }

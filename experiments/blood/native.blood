@@ -1,0 +1,30 @@
+namespace discovery
+
+extern service Darwin {
+    fn paths(mut output: [u8]) -> i64 = "parent_paths";
+}
+
+// None means the process could not be inspected reliably. An empty string
+// means the scan succeeded but no unique conversation was found.
+fn scan(directory: str) -> Option<str> needs { Darwin } {
+    let data = std.bytes.Bytes.zeroed(16384)
+    loop {
+        let len = Darwin.paths(mut data.slice_mut(0, data.len()))
+        if len == -2 && data.len() < 16777216 {
+            data.resize(data.len() * 2, 0)
+            continue
+        }
+        if len < 0 { return .None }
+        let n = len.to_u64()
+        let args: Vec<str> = [directory.clone()]
+        let at: u64 = 0
+        while at < n {
+            let end = std.bytes.find_byte(data, at, n, 0)
+            if end == n { return .None }
+            let path = data.to_str_range(at, end) ?? ""
+            args.push(move path)
+            at = end + 1
+        }
+        return .Some(discover(args))
+    }
+}
