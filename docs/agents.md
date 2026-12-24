@@ -150,9 +150,13 @@ cd ~/rex-agent-resume
 
 The updater runs `git pull --ff-only` on the current branch and uses the updated installer. It preserves your managed agents and Codex mode, refreshes existing Lua copies, and checks and reloads Rex when its configuration or Lua tools are installed. A dashboard-only checkout stays dashboard-only. Reopen running dashboards to load the updated script. Running agents are left alone.
 
-**Upgrading from Python?** Install [Blood 0.0.22](../native/README.md#build) and Xcode Command Line Tools first. Dashboard-only users can simply pull the repository and restart the Lua script.
+**Upgrading from v0.1.0 or v0.1.1?** Install [Blood 0.0.22](../native/README.md#build) and Xcode Command Line Tools first. Run the following once instead of starting the old updater, which expects a retired entrypoint. This also finishes the upgrade if that updater has already pulled the new code.
 
-**First upgrade from v0.1.0:** Run `git pull --ff-only` once to get the new command, then `./rex-agent-resume update --local`. Use `--local` whenever you have already pulled or want to skip the network step.
+```sh
+git pull --ff-only && ./rex-agent-resume update --local
+```
+
+Dashboard-only users can simply pull the repository and restart the Lua script. For later upgrades, use `./rex-agent-resume update`. Use `--local` to skip the network step.
 
 Commit or stash tracked edits before updating. The updater refuses modified launchers and unrecognized Lua copies. If you use a shallow clone, fetch the older history before retrying. A failed Rex configuration check rolls back installed files, leaving the checkout updated. If only the reload failed, run `rex config reload` in Rex.
 

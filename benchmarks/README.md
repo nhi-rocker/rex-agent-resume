@@ -1,39 +1,28 @@
 # Agent session discovery benchmarks
 
-What costs more in a Rex resume monitor, matching a conversation ID or finding the process’s open files? This macOS experiment compares the original Python implementation, the same Python matcher with a native file reader, and the Blood implementation using the same reader.
-
-All benchmark data is synthetic. The harness holds files open in its own process. No running agent, Rex session, credentials or real conversation data is required.
-
-## Reproduce the discovery benchmark
-
-Use Apple Silicon, the Xcode Command Line Tools and [Blood](https://github.com/anomalyco/blood#get-started). Run from this directory.
+Measure the current Blood implementation on an Apple Silicon Mac with [Blood 0.0.22](../native/README.md) and Xcode Command Line Tools. From the repository root:
 
 ```sh
-blood --version
-(cd ../native && blood test --release && blood check && blood lint) &&
-../rex-agent-resume --help &&
-/usr/bin/python3 -I compare.py --runs 31 --workers 20
+./benchmarks/compare.zsh
 ```
 
-For a quick Python-only baseline without Blood, use `/usr/bin/python3 -I compare.py --baseline`. Run the harness rather than invoking a worker from your shell. Each native scan inspects the worker’s direct parent.
+The harness opens synthetic files in a private temporary directory. It launches the native worker against the harness’s own descriptors. No Rex installation, model calls, or real agent data are needed.
 
-## What gets measured
+## Method
 
-- **Python + lsof** calls the reference `runtime.current("agy", pid)`. It launches `lsof` and processes its output on every scan.
-- **Python + libproc** loads the same C adapter as Blood using `ctypes`, then passes paths to the Python reference `runtime.discover`. This control isolates the effect of dropping the subprocess.
-- **Blood + libproc** calls the adapter via an extern service and performs its own UUID matching.
+The harness checks 10 live cases including duplicate file descriptors, ambiguous conversations, switching IDs and a listing larger than the initial buffer. It then holds 101 fixture files open and reports three medians:
 
-[macos.c](../native/macos.c) uses the SDK’s descriptor and vnode structures. It checks the process’s open file descriptors and returns NUL-delimited paths to the worker. A short read or a failed query fails the scan. [native.blood](../native/native.blood) grows its buffer from 16 KiB up to 16 MiB before giving up. [main.blood](../native/main.blood) accepts only one unique lowercase UUID lock directly under the fixture directory.
+- **Startup + scan** measures a fresh process through exit, including descriptor lookup.
+- **Warm scan** measures one request and response through pipes, including lookup. There are 31 sequential samples after warm-up, with 20 workers alive and one active.
+- **Peak RSS** uses each worker’s high-water mark from `wait4`. This includes shared pages. It is not total private memory, idle CPU, or concurrent throughput.
 
-The harness checks 12 path-only cases in each language. Then it runs 10 live checks per implementation, opening and closing real files under a persistent worker. These cover an empty session, unrelated files, duplicate descriptors, ambiguous sessions, switching IDs and a listing larger than the initial buffer.
+The Blood worker uses [macOS libproc](../native/macos.c) through [Blood’s FFI](../native/native.blood) to look up the conversation. This measures discovery, not time to restore an agent.
 
-For timing, the same parent keeps 101 fixture files open. Cold timings include launching the executable and waiting for exit. For warm timings, the harness starts 20 workers per implementation, warms each one, and times 31 sequential request/response cycles on one while the others wait. Each ping includes pipe I/O, descriptor enumeration and ID selection. The separate parser-only test uses ten times as many warm samples. All timings are medians after warm-up.
+## Historical comparison
 
-RSS is the median peak resident set reported by `wait4` for each worker. It includes shared pages and does not measure total private memory or the separate lsof process. The test does not measure idle CPU, simultaneous polling throughput or the memory used by agents.
+The following results came from the original discovery prototype. The [v0.2.0 benchmark harness](https://github.com/nhi-rocker/rex-agent-resume/tree/v0.2.0/experiments/blood) preserves the three-way comparison and Python reference. The current harness measures only the native worker. Its executable now includes the rest of the CLI, so startup and memory results may differ.
 
-## Results on one Mac
-
-macOS 27.3.1, arm64, system Python 3.9.6, Blood 0.0.22, Python reference at `715dc85`. The original Blood discovery prototype was 185,334 bytes. The commands above now build the full CLI, so expect different startup and memory measurements.
+macOS 27.3.1, arm64, system Python 3.9.6, Blood 0.0.22, Python reference at `715dc85`. The original Blood discovery prototype was 185,334 bytes.
 
 | Implementation | Startup + live scan | Warm live scan | Peak RSS per worker |
 | --- | ---: | ---: | ---: |
@@ -49,30 +38,23 @@ The discovery benchmark above was measured before the monitor was added and excl
 
 ## Try the monitor
 
-The standalone macOS launcher runs the native monitor without installing it or changing Rex configuration. From this directory, build and run the terminal tests first.
-
-```sh
-(cd ../native && blood test --release && blood check && blood lint) &&
-../rex-agent-resume --help &&
-/usr/bin/python3 -I verify_monitor.py -v
-```
-
-The tests run a fake agy in two pseudo-terminals using different random terminal tokens and the same working directory. They compare reports against Python, switch conversations, check stale-record clearing and verify that the terminal closes promptly. No model calls are made.
+Run `./tests/run.zsh` from the repository root to exercise the launchers in real pseudo-terminals with stand-in agents. The harness validates the exact owner PID, session ID and signed OSC report, switches conversations, and checks cleanup after exit.
 
 ### Isolated restart test
 
-Run `/usr/bin/python3 -I verify_restart.py` in a normal terminal after building. It uses a temporary Rex socket, state directory, home and compiled agy stand-in. It checks that Rex selects the report, stops only the server process it started, then starts it again and compares the recovered block ID and arguments. It does not restart your working Rex server or use a paid agent.
+Run `./benchmarks/verify_restart.zsh` from the repository root in a regular terminal after building. It uses a private Rex socket, state directory, home and compiled agy stand-in. It stops only the server it starts, then verifies the restored pane ID and arguments.
 
 ### Optional live test
 
 In a fresh Rex tab with an existing trust rule for `agy --conversation <uuid>`, launch a **new** test conversation. The underlying agy must be on PATH. Avoid running other agy resume hooks at the same time.
 
 ```sh
+cd benchmarks
 echo "$REX_BLOCK"
 ./agy-blood
 ```
 
-From another pane in this directory, check the first pane’s ID after agy has opened a conversation:
+From another pane in the benchmarks directory, check the first pane’s ID after agy has opened a conversation:
 
 ```sh
 ../rex-agent-resume status 'block:REPLACE_ME'

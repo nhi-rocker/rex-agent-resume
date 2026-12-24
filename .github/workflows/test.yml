@@ -27,13 +27,7 @@ jobs:
           compiler=$(find "$PWD/toolchain" -name blood -type f -print -quit)
           test -x "$compiler"
           dirname "$compiler" >> "$GITHUB_PATH"
-      - name: Build and test native binary
-        working-directory: native
-        run: |
-          blood check
-          blood lint
-          blood test --release
-          mkdir -p out
-          blood build resume.main -o out/rex-agent-resume
-      - run: /usr/bin/python3 -m unittest discover -s tests -v
-      - run: /usr/bin/python3 -I benchmarks/verify_monitor.py
+      - name: Test native CLI, dashboard and monitors
+        run: ./tests/run.zsh
+      - name: Verify native discovery
+        run: ./benchmarks/compare.zsh

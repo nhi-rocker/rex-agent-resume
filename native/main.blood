@@ -1,6 +1,6 @@
 namespace resume
 
-// Match the lowercase UUID accepted by the Python reference. Check bytes before slicing
+// Match the lowercase UUID used in session filenames. Check bytes before slicing
 // so a malformed UTF-8 boundary can never split a character.
 fn valid_id(text: str) -> bool {
     if text.len() != 36 { return false }

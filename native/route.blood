@@ -104,3 +104,16 @@ test "Codex overrides are parsed without exposing values" {
     assert !override_pair("--remote=unix://")
     assert !override_pair("=empty")
 }
+
+test "ignore noncanonical and misleading conversation locks" {
+    let id = "00000000-0000-4000-8000-00000000000a"
+    assert discover(["/dir"]).is_empty()
+    assert discover(["/dir", "/dir/unrelated"]).is_empty()
+    assert discover(["/dir", "/dir/$id.lock"]) == id
+    assert discover(["/dir", "/dir/$id.lock.old"]).is_empty()
+    assert discover(["/dir", "/dir/00000000-0000-4000-8000-00000000000A.lock"]).is_empty()
+    assert discover(["/dir", "/dir/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.lock"]).is_empty()
+    assert discover(["/dir", "/dir/nested/$id.lock"]).is_empty()
+    assert discover(["/dir", "/dir/éééééééééééééééééé.lock"]).is_empty()
+    assert discover(["/dir", "/dir/other", "/dir/$id.lock"]) == id
+}

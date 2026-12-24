@@ -20,7 +20,7 @@ The zsh entrypoint builds `native/out/rex-agent-resume` on first use and when so
 - `launcher.zsh` asks `route.blood` to classify an invocation. It passes only the agent name and a short mode or session ID to the monitor. It then replaces itself with the real agent, retaining its PID. Unrecognized invocations pass through.
 - `monitor.blood` selects one conversation and emits authenticated OSC 7577 reports. `native.blood` declares the C boundary. `macos.c` handles libproc, kqueue, process detachment and CommonCrypto. `platform.c` handles bounded metadata reads, file modes, atomic replacement, random bytes and read-only SQLite queries using system libraries.
 - The monitor waits for process exit between scans. It never searches for the newest conversation in a directory. Two successive completed scans without a unique ID clear an old Codex or agy report. OpenCode reports the requested ID once the database confirms it.
-- `manage.py` only hands off upgrades started by the old Python updater. It is never called by the new entrypoint. Python remains in tests and the benchmark reference.
+- [Tests and benchmarks](../CONTRIBUTING.md) use Blood, zsh, Lua and C. No Python interpreter is required.
 
 ## Upgrading an existing checkout
 

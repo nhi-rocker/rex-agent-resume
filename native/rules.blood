@@ -89,3 +89,25 @@ test "Pi support starts after version 1.6.1" {
     assert pi_ok("pi 1.11.0")
     assert !pi_ok("1.8.unknown")
 }
+
+test "alternative flags never widen the required conversation matcher" {
+    provide { Darwin } {
+        for app in ["codex", "agy", "opencode", "claude", "pi", "fx"] {
+            let arg = match app {
+                "codex" => "resume",
+                "agy" => "--conversation",
+                "pi" | "opencode" => "--session",
+                _ => "--resume"
+            }
+            let matcher = match app {
+                "fx" => r#"{"match":"under","dir":"/test/.fx/sessions/v2"}"#,
+                "opencode" => r#"{"match":"id"}"#,
+                _ => r#"{"match":"uuid"}"#
+            }
+            let command = "[\"${app}\", [\"other\", \"${arg}\"], ${matcher}]"
+            assert matches(std.json.Value.parse(command)?,app,"","/test")
+            assert !matches(std.json.Value.parse(command.replace(arg,"wrong"))?,app,"","/test")
+            assert !matches(std.json.Value.parse(command.replace(matcher,r#"{"match":"any"}"#))?,app,"","/test")
+        }
+    }
+}

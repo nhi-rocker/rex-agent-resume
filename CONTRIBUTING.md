@@ -1,15 +1,12 @@
 # Contributing
 
-Build with [Blood 0.0.22](native/README.md) on Apple Silicon macOS, then run the suite from the repo root. Python is used for the integration tests only.
+On Apple Silicon macOS, install [Blood 0.0.22](native/README.md) and Xcode Command Line Tools. Run the suite from the repo root:
 
 ```sh
-(cd native && blood test --release && blood check && blood lint)
-./rex-agent-resume --help
-/usr/bin/python3 -m unittest discover -s tests -v
-/usr/bin/python3 -I benchmarks/verify_monitor.py
+./tests/run.zsh
 ```
 
-The suite uses temporary home directories. Its terminal test compiles a small stand-in for each agent, opens three pseudo-terminals, and checks the exact owner PID, session ID and authentication bytes. The stubs run through symlinks, check that the agent inherited no child, and simulate interrupt delivery. A separate test checks terminal cleanup when the agent does not own the terminal session. The suite makes no model calls. Optional style checks are `ruff check .` and `ruff format --check .`.
+The suite uses Blood tests, isolated zsh CLI tests with temporary homes and Git repositories, and a C harness for pseudo-terminals and SQLite fixtures. It uses macOS system tools including `jq`. No live agents or model calls are needed. To run the separate [private Rex restart test](benchmarks/README.md#isolated-restart-test), use `./benchmarks/verify_restart.zsh` in a regular terminal.
 
 The Lua tests use the installed Rex CLI to load temporary configurations and simulate terminal callbacks. They skip when Rex is unavailable. For a live check, follow the [Lua guide](lua/README.md) and compare the palette and watch output with a trusted test pane.
 
