@@ -18,7 +18,7 @@ Some agents report conversations to Rex natively. Others use a local launcher in
 | **Claude Code** | Built into Rex | Use Rex’s own hook. No wrapper installed. | Handled by Rex. |
 
 > [!NOTE]
-> The earlier live checks used the original launchers. The Blood port passed terminal tests with stand-ins for all three agents and a saved-chat check with the real Codex CLI. A full reboot with the new installation remains unverified.
+> The Blood port passed terminal tests with stand-ins for all three agents and a saved-chat check with the real Codex CLI. Live tests verified agy conversation switching and OpenCode registration. An isolated Rex server restored a stand-in agent after restart. A full reboot with all three real agents remains unverified.
 
 ## Optional launcher setup
 
@@ -149,6 +149,8 @@ cd ~/rex-agent-resume
 ```
 
 The updater runs `git pull --ff-only` on the current branch and uses the updated installer. It preserves your managed agents and Codex mode, refreshes existing Lua copies, and checks and reloads Rex when its configuration or Lua tools are installed. A dashboard-only checkout stays dashboard-only. Reopen running dashboards to load the updated script. Running agents are left alone.
+
+**Upgrading from Python?** Install [Blood 0.0.22](../native/README.md#build) and Xcode Command Line Tools first. Dashboard-only users can simply pull the repository and restart the Lua script.
 
 **First upgrade from v0.1.0:** Run `git pull --ff-only` once to get the new command, then `./rex-agent-resume update --local`. Use `--local` whenever you have already pulled or want to skip the network step.
 

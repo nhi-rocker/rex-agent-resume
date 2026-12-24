@@ -18,9 +18,9 @@ The dashboard is read-only. **Ready** means Rex selected a trusted resume record
 
 Prefer the command palette? [Set up **Agent Resume Dashboard**](lua/README.md#command-palette) to open it once per session and jump back to it anytime.
 
-## Native CLI preview
+## Native CLI
 
-This branch rewrites the optional management CLI and monitors in [Blood](native/README.md) with a macOS C adapter. Building from source requires Blood 0.0.22 and Xcode Command Line Tools on Apple Silicon. The Lua dashboard above is unchanged.
+The optional CLI and agent monitors use [Blood](native/README.md) with a macOS C adapter. Building the CLI requires an Apple Silicon Mac running macOS 15+, Blood 0.0.22, and Xcode Command Line Tools. Installed launchers run without Python or `lsof`. The Lua dashboard works independently.
 
 ## Supported agents
 
