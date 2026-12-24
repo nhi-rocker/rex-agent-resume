@@ -20,7 +20,7 @@ Prefer the command palette? [Set up **Agent Resume Dashboard**](lua/README.md#co
 
 ## Native CLI
 
-The optional CLI and agent monitors use [Blood](native/README.md) with a macOS C adapter. Building the CLI requires an Apple Silicon Mac running macOS 15+, Blood 0.0.22, and Xcode Command Line Tools. Installed launchers run without Python or `lsof`. The Lua dashboard works independently.
+The optional CLI and agent monitors use [Blood](native/README.md) with a macOS C adapter. Building the CLI requires an Apple Silicon Mac running macOS 15+, Blood 0.0.22, and Xcode Command Line Tools. The Lua dashboard works independently.
 
 ## Supported agents
 
