@@ -4,6 +4,16 @@
 
 ![Six panes ready and two to check. OpenCode and agy each have one ready pane and one that needs attention.](docs/dashboard.svg)
 
+## Set up with a coding agent
+
+Paste this prompt into your coding agent.
+
+```text
+Set up https://github.com/nhi-rocker/rex-agent-resume in Rex.
+Add the dashboard to my command palette and check which of my agents
+already support resume. Ask before installing optional launchers.
+```
+
 ## Try the live dashboard
 
 Run this in a dedicated Rex tab. The dashboard uses Rex’s built-in Lua runtime. It needs no installation, Python, or config changes.
