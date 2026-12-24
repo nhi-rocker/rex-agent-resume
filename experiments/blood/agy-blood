@@ -2,13 +2,13 @@
 # Opt-in launch from this directory. Do not shadow agy or stack resume reporters.
 path=("${(@)path:#$HOME/.local/share/rex-agent-resume/bin}")
 path=("${(@)path:#$HOME/.config/rex/bin}")
-helper="${0:A:h}/discovery"
-presence="$HOME/.gemini/antigravity-cli/presence"
+helper="${0:A:h}/../../native/out/rex-agent-resume"
+[[ -x "$helper" ]] || helper="${0:A:h}/discovery"
 if [[ -t 0 && -t 1 && ${REX_BLOCK-} == block:* && -n ${OSC7577_TOKEN-} &&
       -z ${TMUX-} && -z ${STY-} && -x "$helper" ]]; then
   case "$#:$1" in
     0:|1:-c|1:--continue|2:-i|2:--prompt-interactive|2:-r|2:--conversation|2:--resume)
-      "$helper" --watch-agy "${presence:A}" </dev/null 2>/dev/null || :
+      "$helper" __watch agy watch </dev/null 2>/dev/null || :
       ;;
   esac
 fi

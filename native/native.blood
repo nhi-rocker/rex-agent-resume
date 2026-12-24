@@ -1,6 +1,18 @@
-namespace discovery
+namespace resume
 
 extern service Darwin {
+    fn executable(path: [u8]) -> i32 = "rex_executable";
+    fn script(path: [u8]) -> i32 = "rex_script";
+    fn oc(db: [u8], id: [u8], since: i64) -> i32 = "oc_match";
+    fn random(mut data: [u8]) = "rex_random";
+    fn real(path: [u8], mut data: [u8]) -> i32 = "rex_realpath";
+    fn header(path: [u8], mut data: [u8]) -> i32 = "rollout_header";
+    fn mode(path: [u8]) -> i32 = "rex_mode";
+    fn save(path: [u8], data: [u8], mode: i32) -> i32 = "rex_write";
+    fn mkdir(path: [u8]) -> i32 = "rex_mkdir";
+    fn remove(path: [u8], directory: i32) -> i32 = "rex_remove";
+    fn millis() -> i64 = "rex_now_ms";
+    fn tty() -> i32 = "rex_tty";
     fn paths(mut output: [u8]) -> i64 = "parent_paths";
     fn start() -> i64 = "start_monitor";
     fn alive(ms: u32) -> i32 = "owner_alive";
@@ -10,7 +22,7 @@ extern service Darwin {
 
 // None means the process could not be inspected reliably. An empty string
 // means the scan succeeded but no unique conversation was found.
-fn scan(directory: str) -> Option<str> needs { Darwin } {
+fn scan(app: str, directory: str) -> Option<str> needs { Darwin } {
     let data = std.bytes.Bytes.zeroed(16384)
     loop {
         let len = Darwin.paths(mut data.slice_mut(0, data.len()))
@@ -29,6 +41,7 @@ fn scan(directory: str) -> Option<str> needs { Darwin } {
             args.push(move path)
             at = end + 1
         }
+        if app == "codex" { return .Some(codex_id(args)) }
         return .Some(discover(args))
     }
 }

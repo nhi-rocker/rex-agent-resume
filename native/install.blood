@@ -1,0 +1,310 @@
+namespace resume
+
+const SHELL: str = r#"if [[ ${REX_BLOCK-} == block:* ]]; then
+  path=("$HOME/.local/share/rex-agent-resume/bin" "${(@)path:#$HOME/.local/share/rex-agent-resume/bin}")
+fi"#
+const AGY: str = r#"rex.set("resume.trust.agy", { command = { "agy", "--conversation", rex.match.uuid } })"#
+const DAEMON: str = r#"rex.set("resume.trust.codex.flags.--no-daemon", "keep")"#
+
+@derive(std.Json)
+struct Section {
+    body: str
+    separator: bool
+    prefix: str
+}
+
+@derive(std.Json)
+struct Manifest {
+    agents: Vec<str>
+    codex_mode: str
+    created: Vec<str>
+    login: str
+    config: str
+    hashes: Map<str,str>
+    sections: Map<str,Section>
+}
+
+fn empty_manifest(paths: Locations) -> Manifest {
+    Manifest { agents:[],codex_mode:"",created:[],login:paths.login.clone(),config:paths.config.clone(),hashes:Map.new(),sections:Map.new() }
+}
+
+fn load(paths: Locations) -> Manifest needs { Darwin,std.sys.Fs } fails { Problem } {
+    let path = "${paths.root}/install.json"
+    if Darwin.mode(path) == -1 { return empty_manifest(paths) }
+    let data = content(path)?
+    // Fill only fields absent from pre-mode and pre-section manifests.
+    let json = std.json.Value.parse(data) ?? std.json.Value.Null
+    let .Object { keys, values } = json else { fail Problem {message:"Invalid install manifest: $path"} }
+    let obj = std.json.object()
+    for i in 0..keys.len() { obj.push(keys.get(i),values.get(i)) }
+    if json.get_view("sections") is .None { obj.push("sections",std.json.object().finish()) }
+    if json.get_view("codex_mode") is .None {
+        let agents=field(json,"agents")
+        let mode=if accepts(agents,"codex") { "compat" } else { "native" }
+        obj.push("codex_mode",std.json.Value.Str(mode))
+    }
+    let record: Manifest = try { std.json.decode(obj.finish().encode())? } catch {
+        std.json.Bad { .. } => fail Problem { message:"Invalid install manifest: $path" }
+    }
+    require(record.login == paths.login && record.config == paths.config,"Shell or Rex path changed. Restore the original environment.")?
+    require(!record.agents.is_empty(),"Empty agent selection in manifest")?
+    for name in record.agents {
+        require(has(["codex","agy","opencode"],name),"Unknown agent in manifest")?
+    }
+    require(has(["native","compat","no-daemon"],record.codex_mode),"Unknown Codex mode")?
+    move record
+}
+
+priv fn replace_section(path: str, contents: str, body: str, prev: Manifest, mut next: Manifest, remove: bool, update: bool) -> str needs { Darwin } fails { Problem } {
+    let comment = if path == prev.login { "#" } else { "--" }
+    let start = "$comment >>> rex-agent-resume >>>\n"
+    let end = "$comment <<< rex-agent-resume <<<\n"
+    let block = "$start$body\n$end"
+    let prefix = contents.clone()
+    let suffix: str = ""
+    if contents.contains(">>> rex-agent-resume") || contents.contains("<<< rex-agent-resume") {
+        let a = contents.split(start)
+        require(!prev.agents.is_empty() && a.len()==2,"Unmanaged or duplicate section in $path")?
+        let b = a[1].split(end)
+        require(b.len()==2 && (a[0].is_empty() || a[0].ends_with("\n")),"Modified installation block in $path")?
+        let existing = "$start${b[0]}$end"
+        prefix = a[0].clone()
+        suffix = b[1].clone()
+        if prev.sections.get_view(path) is .Some(old) {
+            require(existing == old.body,"Modified installation block in $path")?
+            if old.separator && prefix.ends_with("\n") && hash(prefix[..prefix.len()-1])==old.prefix {
+                prefix = prefix[..prefix.len()-1].clone()
+            }
+        } else {
+            require(existing == block,"Modified installation block in $path")?
+            if prefix.ends_with("\n") { prefix = prefix[..prefix.len()-1].clone() }
+        }
+    } else {
+        if remove { return contents.clone() }
+        require(!update,"Missing managed section in $path")?
+        require(!(path == prev.login && contents.contains(".config/rex/bin")),"Existing Rex wrappers detected. Avoid stacking launchers.")?
+        for name in ["agy","codex"] {
+            if path==prev.config && body.contains("resume.trust.$name") && contents.contains("resume.trust.$name") {
+                fail Problem { message:"Existing $name trust rule. Resolve manually." }
+            }
+        }
+    }
+    let separator = !prefix.is_empty() && !prefix.ends_with("\n")
+    let sep = if separator { "\n" } else { "" }
+    if remove {
+        if suffix.is_empty() { return move prefix }
+        return "$prefix$sep$suffix"
+    }
+    next.sections.insert(path.clone(),Section {body:block.clone(),separator,prefix:hash(prefix)})
+    "$prefix$sep$block$suffix"
+}
+
+test "manifest roundtrip" {
+    let paths = Locations {home:"/demo",config:"config",root:"root",login:"login",source:"src"}
+    let m = empty_manifest(paths)
+    m.hashes.insert("sample","digest")
+    let restored: Manifest = std.json.decode(std.json.encode(m))?
+    assert restored.config=="config"
+}
+
+struct Options {
+    action: str
+    agents: Vec<str>
+    mode: str
+    dry: bool
+    local_only: bool
+    verbose: bool
+    block: str
+}
+
+fn options(args: Vec<str>) -> Options fails { Problem } {
+    let action = args[0].clone()
+    let o = Options { action:action.clone(),agents:[],mode:"",dry:false,local_only:false,verbose:false,block:"" }
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i]
+        if (action == "install" || action == "uninstall") && arg == "--dry-run" { o.dry = true }
+        else if action == "install" && arg == "--agents" {
+            let first = i
+            while i+1 < args.len() && !args[i+1].starts_with("-") {
+                i += 1
+                let name = args[i]
+                require(has(["codex","agy","opencode","pi","fx"],name),"Unknown agent: $name")?
+                if !has(o.agents,name) { o.agents.push(name.clone()) }
+            }
+            require(i>first,"--agents needs at least one name")?
+        } else if action == "install" && (arg == "--codex-mode" || arg == "--no-daemon") {
+            require(o.mode.is_empty(),"Specify one Codex mode")?
+            if arg == "--no-daemon" { o.mode="no-daemon" }
+            else {
+                i += 1
+                require(i < args.len() && has(["native","no-daemon","compat"],args[i]),"Unknown Codex mode")?
+                o.mode=args[i].clone()
+            }
+        } else if action == "doctor" && (arg == "-v" || arg=="--verbose") { o.verbose=true }
+        else if action == "update" && arg=="--local" { o.local_only=true }
+        else if action == "status" && i==1 { o.block=arg.clone() }
+        else { fail Problem {message:"Unexpected argument for $action"} }
+        i += 1
+    }
+    require(o.mode.is_empty() || o.agents.is_empty() || has(o.agents,"codex"),"Select codex when specifying a Codex mode")?
+    move o
+}
+
+fn check_native(name: str, paths: Locations) needs { Darwin,std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Stdio } fails { Problem } {
+    let exe = executable(name)
+    require(!exe.is_empty(),"Install $name or add it to PATH.")?
+    if name=="pi" {
+        require(pi_ok(command([exe.clone(),"--version"])?),"Upgrade Pi to a version newer than 1.6.1.")?
+    }
+    let hint = if name=="pi" { "Check the built-in Pi rule" } else { "Check fx.lua and rex_resume_rule" }
+    require(trusted(rules()?,name,exe,paths,"native"),hint)?
+    print_line("$name (native)  rule configured")
+}
+
+fn check_codex(paths: Locations, mode: str, fresh: bool) needs { Darwin,std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Stdio } fails { Problem } {
+    if mode=="compat" {
+        print_line("Codex: compatibility launcher (--no-daemon and session monitor).")
+        return
+    }
+    let exe = executable("codex")
+    require(!exe.is_empty(),"Install Codex or add it to PATH.")?
+    require(exe!="${paths.home}/.config/rex/bin/codex","A custom Rex launcher shadows Codex.")?
+    let entries = rules()?
+    require(trusted(entries,"codex",exe,paths,"native"),"Check the built-in codex resume rule.")?
+    if mode=="no-daemon" && fresh {
+        for i in 0..entries.len() {
+            let entry=item(entries,i)
+            let rule=field(entry,"rule")
+            if matches(field(rule,"command"),"codex",exe,paths.home) {
+                require(field(rule,"flags").len()==0 && field(entry,"changes").len()==0,"Existing Codex trust customization")?
+            }
+        }
+    }
+    print_line("Codex: $mode mode. Verify a saved chat with status.")
+}
+
+fn wrapped(app: str, m: Manifest) -> bool {
+    has(m.agents,app) && (app!="codex" || m.codex_mode=="compat")
+}
+
+fn selection(paths: Locations, prev: Manifest, o: Options) -> Manifest needs { Darwin,std.sys.Process,std.sys.Env,std.sys.Fs,std.sys.Stdio } fails { Problem } {
+    let m = empty_manifest(paths)
+    m.created=prev.created.clone()
+    for name in o.agents {
+        if name=="pi" || name=="fx" { check_native(name,paths)? }
+        else { m.agents.push(name.clone()) }
+    }
+    if m.agents.is_empty() && !o.agents.is_empty() { return move m }
+    if !prev.agents.is_empty() {
+        if !m.agents.is_empty() {
+            require(m.agents.len()==prev.agents.len(),"Uninstall before changing agent selection")?
+            for a in m.agents { require(has(prev.agents,a),"Uninstall before changing agent selection")? }
+        }
+        require(o.mode.is_empty() || o.mode==prev.codex_mode && has(prev.agents,"codex"),"Uninstall before changing Codex mode")?
+        m.agents=prev.agents.clone()
+        m.codex_mode=prev.codex_mode.clone()
+    } else {
+        if m.agents.is_empty() {
+            if !o.mode.is_empty() { m.agents.push("codex") }
+            else {
+                for app in ["codex","agy"] { if !executable(app).is_empty() { m.agents.push(app.clone()) } }
+            }
+        }
+        require(!m.agents.is_empty(),"No supported agents detected. Select OpenCode explicitly.")?
+        m.codex_mode=if o.mode.is_empty() { "native" } else { o.mode.clone() }
+    }
+    m.agents.sort()
+    if has(m.agents,"codex") && o.action!="uninstall" {
+        check_codex(paths,m.codex_mode,prev.agents.is_empty())?
+    }
+    move m
+}
+
+fn check_empty(root: str) needs { Darwin,std.sys.Fs } fails { Problem } {
+    if Darwin.mode(root)==-1 { return }
+    let entries=try { std.sys.Fs.list(root)? } catch {
+        std.sys.IoError { .. } => fail Problem {message:"Cannot inspect $root"}
+    }
+    for entry in entries {
+        require(entry.name=="bin" && Darwin.mode("$root/bin")==-2,"Unmanaged directory: $root")?
+        let files=try { std.sys.Fs.list("$root/bin")? } catch {
+            std.sys.IoError { .. } => fail Problem {message:"Cannot inspect bin"}
+        }
+        require(files.is_empty(),"Unmanaged directory: $root")?
+    }
+}
+
+fn managed_file(mut changes: Vec<Change>, paths: Locations, prev: Manifest, mut next: Manifest, key: str, file: str, action_name: str) needs { Darwin,std.sys.Fs } fails { Problem } {
+    let path="${paths.root}/$key"
+    let old=Darwin.mode(path)
+    if old >= 0 {
+        let expected = prev.hashes.get_cloned(key)
+        require(expected == Option.Some(hash(read(path)?)),"Locally edited file: $path")?
+    } else {
+        require(old == -1,"Unsupported installed path: $path")?
+        require(action_name!="update" || !prev.hashes.contains(key),"Missing installed file: $path")?
+    }
+    if action_name=="uninstall" || file.is_empty() {
+        stage(mut changes,path,[],-1)?
+        return
+    }
+    let bytes = read("${paths.source}/native/$file")?
+    let checksum = hash(bytes)
+    require(!checksum.is_empty(),"Cannot hash $file")?
+    next.hashes.insert(key.clone(),move checksum)
+    stage(mut changes,path,move bytes,448)?
+}
+
+fn config_changes(mut changes: Vec<Change>, paths: Locations, o: Options) -> bool needs { Darwin,std.sys.Env,std.sys.Fs,std.sys.Process,std.sys.Stdio } fails { Problem } {
+    let root = paths.root
+    let manifest="$root/install.json"
+    for d in [root.clone(),"$root/bin"] {
+        let mode=Darwin.mode(d)
+        require(mode == -1 || mode == -2,"Installation directory must not be a symlink: $d")?
+    }
+    for target in [paths.config.clone(),paths.login.clone()] {
+        require(target!=root && !target.starts_with("$root/") && paths.login!=paths.config,"Configuration paths must be separate")?
+    }
+    let prev=load(paths)?
+    let remove=o.action=="uninstall"
+    let update=o.action=="update"
+    let fresh=prev.agents.is_empty()
+    if fresh && (remove || update) { return false }
+    let next=selection(paths,prev,o)?
+    let wrappers = wrapped("codex",next) || wrapped("agy",next) || wrapped("opencode",next)
+    if next.agents.is_empty() || !wrappers && next.codex_mode!="no-daemon" { return false }
+    if fresh { check_empty(root)? }
+    if wrappers {
+        if prev.hashes.contains("runtime.py") {
+            managed_file(mut changes,paths,prev,mut next,"runtime.py","",o.action)?
+        }
+        managed_file(mut changes,paths,prev,mut next,"resume","out/rex-agent-resume",o.action)?
+        for app in next.agents.clone() {
+            if wrapped(app,next) { managed_file(mut changes,paths,prev,mut next,"bin/$app","launcher.zsh",o.action)? }
+        }
+    }
+    let trust: str = ""
+    if has(next.agents,"agy") { trust.push(AGY) }
+    if next.codex_mode=="no-daemon" {
+        if !trust.is_empty() { trust.push("\n") }
+        trust.push(DAEMON)
+    }
+    for target in [paths.login.clone(), paths.config.clone()] {
+        let shell=target==paths.login
+        if shell && !wrappers || !shell && trust.is_empty() { continue }
+        let orig = content(target)?
+        let exists=Darwin.mode(target)>=0
+        if fresh && !exists { next.created.push(target.clone()) }
+        let data=if shell {
+            replace_section(target,orig,SHELL,prev,mut next,remove,update)?
+        } else {
+            replace_section(target,orig,trust,prev,mut next,remove,update)?
+        }
+        let erase=remove && data.is_empty() && (!exists || has(prev.created,target))
+        stage(mut changes,target,std.bytes.of_str(data),if erase { -1 } else { 384 })?
+    }
+    if remove { stage(mut changes,manifest,[],-1)? }
+    else { stage(mut changes,manifest,std.bytes.of_str("${std.json.encode(next)}\n"),384)? }
+    !trust.is_empty()
+}

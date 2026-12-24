@@ -1,14 +1,9 @@
 """Exercise the user-facing installer, including migrations from pre-mode releases."""
 
-from contextlib import redirect_stdout
-import io
 import json
 import os
-import sys
-from unittest.mock import patch
 
-import manage
-import runtime
+from reference import manage
 from test_resume import Sandbox
 
 
@@ -33,14 +28,6 @@ class CodexModes(Sandbox):
         if flags:
             rule["flags"] = flags
         self.cli("rex", json.dumps({"resume_rules": [{"rule": rule}]}))
-
-    def command(self, *args):
-        with (
-            patch.object(sys, "argv", ["rex-agent-resume", *args]),
-            redirect_stdout(io.StringIO()) as out,
-        ):
-            result = manage.main()
-        return result, out.getvalue()
 
     def test_default_uses_codex_cli_without_writing_files(self):
         before = {p: p.read_bytes() for p in self.home.iterdir()}
@@ -71,9 +58,9 @@ class CodexModes(Sandbox):
         self.assertFalse((self.root / "bin").exists())
         self.assertFalse((self.root / "runtime.py").exists())
         self.assertEqual(self.config.read_text().count(manage.DAEMON_RULE), 1)
-        self.assertNotEqual(self.command("doctor")[0], 0)
+        self.assertNotEqual(self.command("doctor", check=False)[0], 0)
         self.rules({"--no-daemon": "keep"})
-        self.assertEqual(self.command("doctor")[0], 0)
+        self.assertEqual(self.command("doctor", check=False)[0], 0)
         self.command("uninstall")
         self.assertEqual(self.config.read_text(), "-- keep")
         self.assertFalse(self.root.exists())
@@ -130,7 +117,7 @@ class ConfigOverrides(Sandbox):
         ]:
             with self.subTest(args=args):
                 want = args if "--no-daemon" in args else ["--no-daemon", *args]
-                self.assertEqual(runtime.plan("codex", args), (want, ""))
+                self.assertEqual(self.plan("codex", args), (want, ""))
 
     def test_overrides_do_not_opt_in_unrelated_commands(self):
         for args in [
@@ -144,4 +131,4 @@ class ConfigOverrides(Sandbox):
             ["--no-daemon", "-c", "x=y", "--help"],
         ]:
             with self.subTest(args=args):
-                self.assertEqual(runtime.plan("codex", args), (args, None))
+                self.assertEqual(self.plan("codex", args), (args, None))

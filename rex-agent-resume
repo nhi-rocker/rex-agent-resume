@@ -1,2 +1,23 @@
 #!/bin/zsh -f
-exec /usr/bin/python3 -I "${0:A:h}/manage.py" "$@"
+set -eu
+export REX_AGENT_SOURCE=${0:A:h}
+native="$REX_AGENT_SOURCE/native"
+exe="$native/out/rex-agent-resume"
+# Build only from the checkout. Installed launchers never need the compiler.
+for source in "$native"/*.{blood,c}; do
+  if [[ ! -x "$exe" || "$source" -nt "$exe" ]]; then
+    if ! command -v blood >/dev/null; then
+      print -u2 'Build requires Blood 0.0.22. See README.md for setup.'
+      exit 1
+    fi
+    (cd "$native"; mkdir -p out; blood build resume.main -o "out/build-$$" >&2; mv "out/build-$$" "$exe")
+    break
+  fi
+done
+if [[ ${1-} == update ]]; then
+  rc=0
+  "$exe" "$@" || rc=$?
+  if (( rc == 42 )); then exec "$0" update --local; fi
+  exit "$rc"
+fi
+exec "$exe" "$@"

@@ -1,0 +1,91 @@
+namespace resume
+
+fn rules() -> std.json.Value needs { std.sys.Process } fails { Problem } {
+    let raw = command(["rex","config","check","--json"])?
+    let root = std.json.Value.parse(raw) ?? std.json.Value.Null
+    let entries = field(root,"resume_rules")
+    require(!flag(root,"settings_incomplete") && entries.is_array(), "Could not verify Rex rules. Run rex config check.")?
+    move entries
+}
+
+fn accepts(value: std.json.Value, word: str) -> bool {
+    if value.is_array() {
+        for i in 0..value.len() { if text(item(value,i)) == word { return true } }
+    }
+    text(value) == word
+}
+
+fn matches(cmd: std.json.Value, app: str, exe: str, home: str) -> bool needs { Darwin } {
+    if !cmd.is_array() || cmd.len() != 3 { return false }
+    let name = item(cmd,0)
+    if !accepts(name,app) && (exe.is_empty() || !(accepts(name,exe) || accepts(name,realpath(exe)))) { return false }
+    let arg = match app {
+        "codex" => "resume",
+        "agy" => "--conversation",
+        "pi" | "opencode" => "--session",
+        _ => "--resume"
+    }
+    if !accepts(item(cmd,1),arg) { return false }
+    let matcher = item(cmd,2)
+    let kind = text(field(matcher,"match"))
+    if app == "fx" {
+        return kind == "under" && matcher.len() == 2 && text(field(matcher,"dir")) == "$home/.fx/sessions/v2"
+    }
+    let expected = if app == "opencode" { "id" } else { "uuid" }
+    matcher.len() == 1 && kind == expected
+}
+
+priv fn trusted(entries: std.json.Value, app: str, exe: str, paths: Locations, mode: str) -> bool needs { Darwin } {
+    if !entries.is_array() { return false }
+    for i in 0..entries.len() {
+        let rule = field(item(entries,i),"rule")
+        if matches(field(rule,"command"), app,exe,paths.home) {
+            if app != "codex" || mode != "no-daemon" ||
+               text(field(field(rule,"flags"),"--no-daemon")) == "keep" { return true }
+        }
+    }
+    false
+}
+
+fn pi_ok(version: str) -> bool {
+    for word in version.trim().split(" ") {
+        let v = if word.starts_with("v") { word[1..].clone() } else { word.clone() }
+        let parts = v.split(".")
+        if parts.len() != 3 { continue }
+        let a = std.num.parse_u64(parts[0]) ?? std.u64.MAX
+        let b = std.num.parse_u64(parts[1]) ?? std.u64.MAX
+        let c = std.num.parse_u64(parts[2]) ?? std.u64.MAX
+        if a == std.u64.MAX || b == std.u64.MAX || c == std.u64.MAX { continue }
+        if a > 1 || a == 1 && (b > 6 || b == 6 && c > 1) { return true }
+    }
+    false
+}
+
+fn status(block: str) needs { std.sys.Stdio, std.sys.Process } fails { Problem } {
+    require(!block.is_empty() && !block.starts_with("-"),"Supply a Rex block ID or run inside Rex")?
+    let raw = command(["rex","block","call","-b",block.clone(),"program_resume_records"])?
+    let records = field(std.json.Value.parse(raw) ?? std.json.Value.Null,"records")
+    for i in 0..records.len() {
+        let record = item(records,i)
+        if flag(record,"chosen") && flag(record,"trusted") {
+            let program = text(field(record,"program"))
+            let name = if has(["agy","opencode","pi","fx","claude","codex"],program) { program.clone() } else { "other program" }
+            print_line("Selected by Rex: $name")
+            return
+        }
+    }
+    fail Problem { message:"No trusted resume record selected." }
+}
+
+test "aliases must include the exact reported flag" {
+    let flags = std.json.Value.parse(r#"["--resume","--conversation","-r"]"#)?
+    assert accepts(flags,"--conversation")
+    assert !accepts(flags,"--continue")
+}
+
+test "Pi support starts after version 1.6.1" {
+    assert !pi_ok("1.6.1")
+    assert pi_ok("v1.6.2")
+    assert pi_ok("pi 1.11.0")
+    assert !pi_ok("1.8.unknown")
+}

@@ -9,8 +9,8 @@ All benchmark data is synthetic. The harness holds files open in its own process
 This branch includes a standalone macOS launcher. It does not install a wrapper, edit Rex config, or replace the Python implementation. From this directory, build and run the terminal tests first.
 
 ```sh
-blood test --release && blood check && blood lint &&
-blood build discovery.main -o ./discovery &&
+(cd ../../native && blood test --release && blood check && blood lint) &&
+../../rex-agent-resume --help &&
 /usr/bin/python3 -I verify_monitor.py -v
 ```
 
@@ -49,8 +49,8 @@ Use Apple Silicon, the Xcode Command Line Tools and [Blood](https://github.com/a
 
 ```sh
 blood --version
-blood test --release && blood check && blood lint &&
-blood build discovery.main -o ./discovery &&
+(cd ../../native && blood test --release && blood check && blood lint) &&
+../../rex-agent-resume --help &&
 /usr/bin/python3 -I compare.py --runs 31 --workers 20
 ```
 
@@ -58,11 +58,11 @@ For a quick Python-only baseline without Blood, use `/usr/bin/python3 -I compare
 
 ## What gets measured
 
-- **Python + lsof** calls the shipping `runtime.current("agy", pid)`. It launches `lsof` and processes its output on every scan.
-- **Python + libproc** loads the same C adapter as Blood using `ctypes`, then passes paths to the shipping `runtime.discover`. This control isolates the effect of dropping the subprocess.
+- **Python + lsof** calls the reference `runtime.current("agy", pid)`. It launches `lsof` and processes its output on every scan.
+- **Python + libproc** loads the same C adapter as Blood using `ctypes`, then passes paths to the Python reference `runtime.discover`. This control isolates the effect of dropping the subprocess.
 - **Blood + libproc** calls the adapter via an extern service and performs its own UUID matching.
 
-[macos.c](macos.c) uses the SDK’s descriptor and vnode structures. It checks the process’s open file descriptors and returns NUL-delimited paths to the worker. A short read or a failed query fails the scan. [native.blood](native.blood) grows its buffer from 16 KiB up to 16 MiB before giving up. [main.blood](main.blood) accepts only one unique lowercase UUID lock directly under the fixture directory.
+[macos.c](../../native/macos.c) uses the SDK’s descriptor and vnode structures. It checks the process’s open file descriptors and returns NUL-delimited paths to the worker. A short read or a failed query fails the scan. [native.blood](../../native/native.blood) grows its buffer from 16 KiB up to 16 MiB before giving up. [main.blood](../../native/main.blood) accepts only one unique lowercase UUID lock directly under the fixture directory.
 
 The harness checks 12 path-only cases in each language. Then it runs 10 live checks per implementation, opening and closing real files under a persistent worker. These cover an empty session, unrelated files, duplicate descriptors, ambiguous sessions, switching IDs and a listing larger than the initial buffer.
 

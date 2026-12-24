@@ -18,11 +18,11 @@ Some agents report conversations to Rex natively. Others use a local launcher in
 | **Claude Code** | Built into Rex | Use Rex’s own hook. No wrapper installed. | Handled by Rex. |
 
 > [!NOTE]
-> The live agy and OpenCode checks used the original local launchers. The packaged launchers passed terminal tests with stand-in processes. Live registration with the packaged launchers and recovery after a full reboot remain unverified.
+> The earlier live checks used the original launchers. The Blood port passed terminal tests with stand-ins for all three agents and a saved-chat check with the real Codex CLI. A full reboot with the new installation remains unverified.
 
 ## Optional launcher setup
 
-The dashboard and watcher work on their own. To add managed launchers or check native integrations, run the following from the checkout on macOS with a zsh login shell, `/usr/bin/python3` (3.9+), and `/usr/sbin/lsof`.
+The dashboard and watcher work on their own. To add managed launchers or check native integrations, run the following from the checkout on Apple Silicon macOS 15+ with zsh, Blood 0.0.22, and Xcode Command Line Tools. [Build the native CLI](../native/README.md) before use.
 
 Preview changes with `./rex-agent-resume install --dry-run`.
 
@@ -113,7 +113,7 @@ You can also include `fx` and `pi` alongside managed agents; if a requested nati
 ### Files modified
 
 Native-only checks (`codex` default, `fx`, `pi`) write no files. When installing wrappers or Codex `--no-daemon` mode, `install` writes:
-- `~/.local/share/rex-agent-resume/` — an `install.json` manifest (recording installed block text and file hashes for clean upgrades and uninstalls), plus `runtime.py` and short launchers under `bin/` for wrapped agents.
+- `~/.local/share/rex-agent-resume/` — an `install.json` manifest (recording installed block text and file hashes for clean upgrades and uninstalls), plus a native `resume` executable and short zsh launchers under `bin/` for wrapped agents.
 - `~/.zlogin` — a marked block that prepends the launcher directory to `PATH` only inside Rex panes (for wrapped agents).
 - `~/.config/rex/init.lua` — a UUID-only resume rule for `agy` and/or a `--no-daemon` keep rule when using Codex `--no-daemon` mode.
 
@@ -121,8 +121,8 @@ The installer respects `ZDOTDIR`, `XDG_CONFIG_HOME`, and `REX_CONFIG`, and refus
 
 ### Runtime behavior
 
-- When a wrapped agent launches, a double-forked helper runs detached (so the agent owns no child process) and uses macOS `kqueue` to watch the agent PID for exit.
-- For Codex compatibility mode and `agy`, the helper polls only the local agent PID with `lsof` until the agent exits. For OpenCode, it checks the SQLite database, sends at most one report, and exits immediately afterward.
+- When a wrapped agent launches, a Blood helper forks once and runs detached (so the agent owns no child process) and uses macOS `kqueue` to watch the agent PID for exit.
+- For Codex compatibility mode and `agy`, the helper checks only the local agent PID once per second through macOS `libproc` until the agent exits. For OpenCode, it checks the SQLite database, sends at most one report, and exits immediately afterward.
 - The helper writes an [OSC 7577](https://www.superlogical.com/rex/docs/build/program-resume) report to the pane; Rex stores the resume record.
 - Nothing writes conversation history, stores the terminal token, or sends telemetry.
 
@@ -137,7 +137,7 @@ The installer respects `ZDOTDIR`, `XDG_CONFIG_HOME`, and `REX_CONFIG`, and refus
   - **OpenCode:** Bare launches and a standalone `-s ID`, `--session ID`, or `--session=ID`. Does not infer an ID from the last conversation used in a directory.
   - **All other forms pass through untouched and untracked** (no resume helper is started)—for example, combining flags or passing extra model/permission flags to wrapped `agy` or `opencode`, or passing other leading flags or a single-word prompt to Codex `compat`.
 - **Minimal resume commands:** When a wrapped launch is tracked, the reported resume command contains only the program, resume flag, and session ID. Original prompts and trailing arguments (such as extra flags after `codex resume` or `codex fork`) are not replayed.
-- **Ambiguous detection:** If a single session cannot be uniquely identified, no new report is sent and a previous record may remain selected. Confirm the ID after switching sessions.
+- **Ambiguous detection:** Two completed scans without a unique Codex or agy conversation clear a prior report. A failed inspection can leave the previous report in place. Confirm the ID after switching sessions.
 
 ## Update or uninstall
 

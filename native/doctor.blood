@@ -1,0 +1,91 @@
+namespace resume
+
+fn mark(ok: bool) -> str needs { Darwin,std.sys.Env } {
+    let tty = Darwin.tty()==1 && env("TERM","")!="dumb"
+    if !tty { return if ok { "+" } else { "x" } }
+    if std.sys.Env.var("NO_COLOR") is .Some(_) { return if ok { "✓" } else { "✗" } }
+    if ok { "\x1b[32m✓\x1b[0m" } else { "\x1b[31m✗\x1b[0m" }
+}
+
+fn behind(app: str, bin: str) -> str needs { Darwin,std.sys.Env } {
+    let excluded=realpath(bin)
+    for dir in env("PATH","").split(":") {
+        if dir.is_empty() || realpath(dir)==excluded { continue }
+        let path="$dir/$app"
+        if Darwin.executable(path)==1 && realpath(path)!="$excluded/$app" { return move path }
+    }
+    ""
+}
+
+fn doctor(paths: Locations, verbose: bool) -> u8 needs { Darwin,std.sys.Process,std.sys.Fs,std.sys.Env,std.sys.Stdio } fails { Problem } {
+    let m = load(paths)?
+    let managed = !m.agents.is_empty()
+    let bin = if managed { "${paths.root}/bin" } else { "${paths.home}/.config/rex/bin" }
+    let custom = !managed && (Darwin.mode("$bin/codex")>=0 || Darwin.mode("$bin/agy")>=0 || Darwin.mode("$bin/opencode")>=0)
+    let title = if managed { "Managed installation" } else if custom { "Custom launchers" } else { "Pre-install check" }
+    let pane=env("REX_BLOCK","").starts_with("block:") && env("TMUX","").is_empty() && env("STY","").is_empty()
+    let token=!env("OSC7577_TOKEN","").is_empty()
+    let tty = Darwin.tty()==1 && env("TERM","")!="dumb"
+    let dot=if tty { "·" } else { "-" }
+    let heading=if tty && std.sys.Env.var("NO_COLOR") is .None { "\x1b[1;36mRex Agent Resume\x1b[0m" } else {"Rex Agent Resume"}
+    print_line("$heading  $dot  $title")
+    let place=if pane {"detected"} else {"missing"}
+    let state=if token {"available"} else {"unavailable"}
+    print_line("${mark(pane)} Rex pane $place    ${mark(token)} OSC 7577 $state\n")
+    let issues: Vec<str> = []
+    if !pane || !token { issues.push("Open a new Rex login shell outside tmux or screen.") }
+    let entries = rules() ?? std.json.Value.Null
+    if !entries.is_array() { issues.push("Could not verify Rex rules. Run rex config check.") }
+    let d = if verbose { "Launcher directory: $bin\nShell: ${paths.login}\nConfig: ${paths.config}\n" } else { "" }
+    for app in ["codex","agy","opencode","claude","fx","pi"] {
+        let real = behind(app,bin)
+        let wrapper="$bin/$app"
+        let uses=if managed { wrapped(app,m) } else { Darwin.mode(wrapper)>=0 }
+        let known=has(m.agents,app)
+        if verbose { d.push("$app: $real\n") }
+        if !uses && !known && real.is_empty() { continue }
+        let trust=trusted(entries,app,real,paths,m.codex_mode)
+        if app=="fx" && !trust && Darwin.mode("${paths.home}/.fx") != -2 { continue }
+        let ok=!real.is_empty()
+        let label: str="native CLI"
+        if uses {
+            ok=ok && executable(app)==wrapper
+            label=if ok { if app=="codex" { "compat launcher" } else { "launcher active" } } else { "check PATH" }
+            if verbose && Darwin.script(real)==1 { d.push("$app uses a script launcher. Check process ownership.\n") }
+        } else if app=="pi" {
+            ok=ok && pi_ok(command([real.clone(),"--version"]) ?? "")
+            if !ok { issues.push("Check pi --version. Use a version newer than 1.6.1.") }
+        } else if app=="codex" && m.codex_mode=="no-daemon" {
+            label="native --no-daemon"
+        } else if app=="agy" || app=="opencode" || app=="claude" {
+            if !trust && app!="claude" {
+                if !managed { print_line("  $app  CLI detected (not managed)") }
+                continue
+            }
+            label="CLI detected"
+        }
+        let desc=if !trust { "rule missing or customized" } else if label=="CLI detected" { "compatible rule" } else { "rule configured" }
+        let spaces="                    "
+        print_line("  $app${spaces[..10-app.len()]}${mark(ok)} $label${spaces[..19-label.len()]}${mark(trust)} $desc")
+        if !ok { issues.push("Check command -v $app in a new Rex tab.") }
+        if !trust { issues.push("Check the resume rule for $app with rex config check.") }
+    }
+    for key in m.hashes.keys() {
+        require(!key.contains("..") && !key.starts_with("/"),"Invalid manifest path")?
+        let file="${paths.root}/$key"
+        if Darwin.mode(file)<0 || m.hashes.get_cloned(key)!=Option.Some(hash(read(file)?)) {
+            issues.push("Review missing or modified file $key.")
+        }
+    }
+    if issues.is_empty() {
+        print_line("\n${mark(true)} Checks passed\nVerify a live pane with ./rex-agent-resume status <block-id>.")
+    } else {
+        print_line("\n! Needs attention")
+        for issue in issues { print_line("  - $issue") }
+    }
+    if verbose {
+        print_line(d)
+        print_line(command(["rex","config","check"]) ?? "Rex check unavailable")
+    }
+    if issues.is_empty() { 0 } else { 1 }
+}

@@ -1,0 +1,67 @@
+namespace resume
+
+fn env(key: str, otherwise: str) -> str needs { std.sys.Env } {
+    let value = std.os.env(key) ?? ""
+    if value.is_empty() { otherwise.clone() } else { move value }
+}
+
+fn field(obj: std.json.Value, key: str) -> std.json.Value {
+    obj.get(key) ?? std.json.Value.Null
+}
+
+fn text(v: std.json.Value) -> str {
+    let .Some(s) = v.as_str() else { return "" }
+    move s
+}
+
+fn realpath(path: str) -> str needs { Darwin } {
+    let buf = std.bytes.Bytes.zeroed(4096)
+    let n = Darwin.real(path, mut buf.slice_mut(0,4096))
+    if n <= 0 { return path.clone() }
+    buf.to_str_range(0,n.to_u64()) ?? ""
+}
+
+fn print_line(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.write_out("$s\n") ?? ()
+}
+
+struct Problem { message: str }
+
+fn require(ok: bool, why: str) fails { Problem } {
+    if !ok { fail Problem { message: why.clone() } }
+}
+
+fn command(argv: Vec<str>) -> str needs { std.sys.Process } fails { Problem } {
+    let cmd = std.sys.argv_command(argv)
+    cmd.stdout = .Capture
+    cmd.timeout_ns = 30000000000
+    let output = try { std.sys.Process.run(cmd)? } catch {
+        std.sys.IoError { .. } => fail Problem { message: "Cannot run ${argv[0]}" },
+        std.sys.Nonzero { .. } => fail Problem { message: "${argv[0]} ${argv[1]} failed" }
+    }
+    output.stdout
+}
+
+fn flag(v: std.json.Value, name: str) -> bool {
+    field(v,name) == std.json.Value.Bool(true)
+}
+
+fn item(v: std.json.Value, i: u64) -> std.json.Value {
+    v.at(i) ?? std.json.Value.Null
+}
+
+fn executable(name: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.which(name,.AllowScripts) is .Some(path) { return path.clone() }
+    ""
+}
+
+fn hash(data: [u8]) -> str needs { Darwin } {
+    let buf = std.bytes.Bytes.zeroed(32)
+    if Darwin.hash(data, mut buf.slice_mut(0,32)) != 1 { return "" }
+    std.enc.hex_str(buf)
+}
+
+fn has(items: Vec<str>, word: str) -> bool {
+    for part in items { if part == word { return true } }
+    false
+}

@@ -1,0 +1,106 @@
+namespace resume
+
+fn valid_session(id: str) -> bool {
+    if !id.starts_with("ses_") || id.len() < 5 || id.len() > 132 { return false }
+    for i in 4..id.len() {
+        let b = id.byte(i)
+        if !(b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122 || b == 95 || b == 45) { return false }
+    }
+    true
+}
+
+fn new_session() -> str needs { Darwin } {
+    let stamp = Darwin.millis()
+    if stamp <= 0 { return "" }
+    let id: str = "ses_"
+    let digits = "0123456789abcdef"
+    let time = (stamp.to_u64() % 68719476736) * 4096 + 1
+    let value = 281474976710655u64 - time
+    let divisor: u64 = 17592186044416
+    for i in 0..12u64 {
+        let digit = value / divisor % 16
+        id.push(digits[digit..digit + 1])
+        divisor /= 16
+    }
+    let chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    let random = std.bytes.Bytes.zeroed(32)
+    while id.len() < 30 {
+        Darwin.random(mut random.slice_mut(0,32))
+        for b in random.view_of() {
+            if b >= 248 { continue }
+            let i = b.to_u64() % 62
+            id.push(chars[i..i + 1])
+            if id.len() == 30 { break }
+        }
+    }
+    move id
+}
+
+fn override_pair(text: str) -> bool {
+    let end = text.find("=") ?? 0
+    end > 0 && !text.starts_with("-") && !text[..end].trim().is_empty()
+}
+
+// Output only a fixed launch mode or a validated session ID. Never echo a prompt.
+fn plan(app: str, args: Vec<str>) -> str needs { Darwin } {
+    let n = args.len()
+    if app == "agy" {
+        if n == 0 || n == 1 && (args[0] == "-c" || args[0] == "--continue") { return "watch" }
+        if n > 2 { return "" }
+        for flag in ["-i","--prompt-interactive","-r","--resume","--conversation"] {
+            if n == 2 && args[0] == flag { return "watch" }
+            if n == 1 && args[0].starts_with("$flag=") && args[0].len() > flag.len() + 1 { return "watch" }
+        }
+    }
+    if app == "opencode" {
+        if n == 0 { return new_session() }
+        if n == 2 && (args[0] == "-s" || args[0] == "--session") && valid_session(args[1]) { return args[1].clone() }
+        if n == 1 && args[0].starts_with("--session=") && valid_session(args[0][10..]) { return args[0][10..].clone() }
+    }
+    if app != "codex" { return "" }
+    let i: u64 = 0
+    let mode: str = "no-daemon"
+    while i < n {
+        let a = args[i]
+        if a == "--no-daemon" {
+            mode = "watch"
+        } else if a == "-c" || a == "--config" {
+            i += 1
+            if i >= n || !override_pair(args[i]) { return "" }
+        } else if a.starts_with("--config=") {
+            if !override_pair(a[9..]) { return "" }
+        } else if a.starts_with("-c") {
+            if !override_pair(a[if a.starts_with("-c=") { 3u64 } else { 2u64 }..]) { return "" }
+        } else { break }
+        i += 1
+    }
+    if i < n && args[i] != "resume" && args[i] != "fork" &&
+        !(n == i + 1 && args[i].contains(" ") && !args[i].starts_with("-")) { return "" }
+    for j in i..n {
+        let a = args[j]
+        if a == "--remote" || a.starts_with("--remote=") || a == "--cloud" || a == "--help" || a == "-h" { return "" }
+        if a == "--no-daemon" { mode = "watch" }
+    }
+    move mode
+}
+
+test "session names cannot inject flags or terminal escapes" {
+    assert valid_session("ses_aZ012_-")
+    assert !valid_session("ses_")
+    assert !valid_session("ses_\x1b")
+    assert !valid_session("ses_foo --auto")
+}
+
+test "only an exact lock under the configured directory identifies a chat" {
+    let a = "00000000-0000-4000-8000-000000000001"
+    let b = "00000000-0000-4000-8000-000000000002"
+    assert discover(["/dir", "/dir/$a.lock", "/dir/$a.lock"]) == a
+    assert discover(["/dir", "/dir/$a.lock", "/dir/$b.lock"]).is_empty()
+    assert discover(["/dir", "/other/$a.lock"]).is_empty()
+}
+
+test "Codex overrides are parsed without exposing values" {
+    assert override_pair("model=example")
+    assert !override_pair("--remote=unix://")
+    assert !override_pair("=empty")
+}

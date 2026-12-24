@@ -1,8 +1,0 @@
-Package {
-    name: "discovery"
-    entry: "discovery.main"
-    ffi: Ffi {
-        symbols: ["parent_paths", "start_monitor", "owner_alive", "timestamp_seconds", "system_sha256"]
-        macos: Link { c_sources: ["macos.c"] }
-    }
-}

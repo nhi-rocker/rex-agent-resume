@@ -2,7 +2,7 @@
 
 [Dashboard](../README.md) · [Agent setup](../docs/agents.md) · [Verify and troubleshoot](../docs/troubleshooting.md)
 
-Use Rex’s built-in Lua runtime to inspect a pane or watch resume events. No Python, agent wrapper, or additional server is needed for these tools. They can run alongside the Python launchers.
+Use Rex’s built-in Lua runtime to inspect a pane or watch resume events. No Python, agent wrapper, or additional server is needed for these tools. They can run alongside the managed launchers.
 
 ## Live dashboard
 
@@ -82,7 +82,7 @@ The callback receives the affected pane as `ctx.block_id`. Keep commands and raw
 
 ## Optional rules
 
-The default setup changes **no trust rules**. To opt in, replace the setup line with one call containing only the options you need. Review existing rules first. Do not enable an option for a rule already managed by another tool, the Python installer or your own configuration.
+The default setup changes **no trust rules**. To opt in, replace the setup line with one call containing only the options you need. Review existing rules first. Do not enable an option for a rule already managed by another tool, the CLI installer or your own configuration.
 
 ```lua
 require("agent_resume").setup {
@@ -102,7 +102,7 @@ require("agent_resume").setup {
 
 ## Remove
 
-Remove the setup call, run `rex config check && rex config reload`, then remove both copied files if unused. The Python uninstaller leaves these manual changes alone.
+Remove the setup call, run `rex config check && rex config reload`, then remove both copied files if unused. The CLI uninstaller leaves these manual changes alone.
 
 ## Verification
 

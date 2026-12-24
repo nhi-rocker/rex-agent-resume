@@ -1,6 +1,5 @@
 import base64
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -8,11 +7,13 @@ import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
-from contextlib import redirect_stdout
 import uuid
 
-import manage
-import runtime
+from reference import manage
+from reference import runtime
+
+
+SOURCE = Path(__file__).resolve().parents[1]
 
 
 class Sandbox(unittest.TestCase):
@@ -33,14 +34,32 @@ class Sandbox(unittest.TestCase):
         self.addCleanup(env.stop)
         self.root, self.login, self.config = manage.paths()
 
+    def command(self, *args, check=True):
+        result = subprocess.run(
+            [SOURCE / "rex-agent-resume", *args],
+            text=True,
+            capture_output=True,
+            timeout=15,
+        )
+        if check and result.returncode:
+            raise ValueError(result.stdout + result.stderr)
+        return result.returncode, result.stdout + result.stderr
+
+    def plan(self, app, args):
+        result = self.command("__plan", app, *args)[1].strip()
+        if not result:
+            return args, None
+        if app == "opencode":
+            return args or ["--session", result], result
+        return (["--no-daemon", *args] if result == "no-daemon" else args), ""
+
     def configure(self, remove=False, apps=manage.APPS, dry=False):
-        with redirect_stdout(io.StringIO()):
-            manage.configure(
-                remove,
-                None if remove else apps,
-                dry,
-                "compat" if not remove and "codex" in apps else None,
-            )
+        args = ["uninstall"] if remove else ["install", "--agents", *apps]
+        if not remove and "codex" in apps:
+            args.extend(["--codex-mode", "compat"])
+        if dry:
+            args.append("--dry-run")
+        return self.command(*args)
 
 
 class Install(Sandbox):
@@ -102,15 +121,11 @@ class Install(Sandbox):
         self.assertTrue(self.login.exists())
 
     def test_rollback_on_write_error(self):
-        original = manage.write
-
-        def fail(path, data, mode):
-            if path == self.config:
-                raise OSError("simulated")
-            original(path, data, mode)
-
-        with patch.object(manage, "write", fail), self.assertRaises(OSError):
+        # The target itself fits NAME_MAX, but its adjacent atomic temp file cannot.
+        os.environ["REX_CONFIG"] = str(self.home / ("x" * 254))
+        with self.assertRaises(ValueError):
             self.configure()
+        del os.environ["REX_CONFIG"]
         self.assertFalse(self.login.exists())
         self.assertFalse((self.root / "bin/agy").exists())
         self.assertFalse(self.root.exists())
@@ -130,16 +145,13 @@ class Install(Sandbox):
                 ]
             }
         )
-        with (
-            patch.object(
-                manage.subprocess,
-                "run",
-                return_value=subprocess.CompletedProcess([], 0, raw),
-            ),
-            redirect_stdout(io.StringIO()) as out,
-        ):
-            self.assertEqual(manage.status("test"), 0)
-        self.assertNotIn("private", out.getvalue())
+        rex = self.home / "rex"
+        rex.write_text("#!/bin/sh\necho '" + raw + "'\n")
+        rex.chmod(0o700)
+        os.environ["PATH"] = str(self.home) + ":" + os.environ["PATH"]
+        _, out = self.command("status", "test")
+        self.assertIn("Selected by Rex: agy", out)
+        self.assertNotIn("private", out)
 
 
 class Runtime(Sandbox):
@@ -190,9 +202,9 @@ class Runtime(Sandbox):
             ("opencode", ["run", "--session", "ses_abc"]),
             ("opencode", ["--continue"]),
         ]:
-            self.assertEqual(runtime.plan(app, args), (args, None))
-        self.assertEqual(runtime.plan("codex", []), (["--no-daemon"], ""))
-        args, sid = runtime.plan("opencode", [])
+            self.assertEqual(self.plan(app, args), (args, None))
+        self.assertEqual(self.plan("codex", []), (["--no-daemon"], ""))
+        args, sid = self.plan("opencode", [])
         self.assertEqual(args, ["--session", sid])
-        self.assertEqual(runtime.plan("opencode", args), (args, sid))
-        self.assertNotEqual(sid, runtime.plan("opencode", [])[1])
+        self.assertEqual(self.plan("opencode", args), (args, sid))
+        self.assertNotEqual(sid, self.plan("opencode", [])[1])

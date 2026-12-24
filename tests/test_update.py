@@ -5,8 +5,7 @@ import os
 import shutil
 import subprocess
 
-import manage
-from test_resume import Sandbox
+from test_resume import Sandbox, SOURCE
 
 
 class Update(Sandbox):
@@ -15,12 +14,19 @@ class Update(Sandbox):
         self.upstream = self.home / "upstream"
         self.checkout = self.home / "working copy"
         self.upstream.mkdir()
-        for name in ("manage.py", "runtime.py", "rex-agent-resume"):
-            shutil.copy(manage.SOURCE / name, self.upstream)
-        shutil.copytree(manage.SOURCE / "lua", self.upstream / "lua")
+        shutil.copy(SOURCE / "rex-agent-resume", self.upstream)
+        shutil.copytree(SOURCE / "lua", self.upstream / "lua")
+        shutil.copytree(
+            SOURCE / "native",
+            self.upstream / "native",
+            ignore=shutil.ignore_patterns(".blood", "out"),
+        )
         self.git("init", "-q")
         self.commit("initial")
         self.git("clone", "-q", str(self.upstream), str(self.checkout))
+        out = self.checkout / "native/out"
+        out.mkdir()
+        shutil.copy(SOURCE / "native/out/rex-agent-resume", out)
         self.config.parent.mkdir(parents=True)
         self.module = self.config.parent / "agent_resume.lua"
         self.dashboard = self.config.parent / "agent_resume_dashboard.lua"
@@ -69,15 +75,10 @@ test "$2" != "$FAIL"
         for name in ("agent_resume.lua", "dashboard.lua"):
             with (self.upstream / "lua" / name).open("a") as f:
                 f.write("-- new version\n")
-        with (self.upstream / "runtime.py").open("a") as f:
+        with (self.upstream / "native/launcher.zsh").open("a") as f:
             f.write("# new version\n")
-        # Insert before sys.exit to check which installer actually ran.
-        p = self.upstream / "manage.py"
-        p.write_text(
-            p.read_text().replace(
-                "def update(local):", 'def update(local):\n    print("new updater")'
-            )
-        )
+        p = self.upstream / "rex-agent-resume"
+        p.write_text(p.read_text().replace("set -eu", "set -eu\necho 'new updater'"))
         self.commit("update")
 
     def test_fast_forward_keeps_selection_and_refreshes_both_lua_files(self):
@@ -89,8 +90,8 @@ test "$2" != "$FAIL"
         self.assertEqual(record["agents"], ["agy", "codex"])
         self.assertEqual(record["codex_mode"], "compat")
         self.assertEqual(
-            (self.root / "runtime.py").read_bytes(),
-            (self.upstream / "runtime.py").read_bytes(),
+            (self.root / "bin/agy").read_bytes(),
+            (self.upstream / "native/launcher.zsh").read_bytes(),
         )
         self.assertTrue(self.module.read_text().endswith("-- new version\n"))
         self.assertTrue(self.dashboard.read_text().endswith("-- new version\n"))
@@ -126,7 +127,7 @@ test "$2" != "$FAIL"
         self.cli("install", "--agents", "agy")
         self.install_lua()
         files = [
-            self.root / "runtime.py",
+            self.root / "bin/agy",
             self.root / "install.json",
             self.module,
             self.dashboard,
@@ -143,9 +144,11 @@ test "$2" != "$FAIL"
 
     def test_dirty_checkout_does_not_pull(self):
         self.advance()
-        (self.checkout / "runtime.py").write_text("# local\n")
+        (self.checkout / "native/launcher.zsh").write_text("# local\n")
         self.assertIn("stash", self.cli("update", fail=True))
-        self.assertEqual((self.checkout / "runtime.py").read_text(), "# local\n")
+        self.assertEqual(
+            (self.checkout / "native/launcher.zsh").read_text(), "# local\n"
+        )
 
     def test_lua_only_reload_failure_is_actionable(self):
         self.install_lua()

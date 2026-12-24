@@ -17,8 +17,8 @@ ROOT = HERE.parents[1]
 
 
 def python_id(paths):
-    if sys.path[0] != str(ROOT):
-        sys.path.insert(0, str(ROOT))
+    if sys.path[0] != str(ROOT / "tests/reference"):
+        sys.path.insert(0, str(ROOT / "tests/reference"))
     import runtime
 
     return runtime.discover("agy", (Path(path) for path in paths)) or ""
@@ -132,7 +132,10 @@ def compare(home, baseline, runs, workers):
     candidates = {"Python": [sys.executable, "-I", str(HERE / "worker.py")]}
     os.environ.pop("REX_BENCH_WORKER", None)
     if not baseline:
-        candidates["Blood"] = [str(HERE / "discovery")]
+        candidates["Blood"] = [
+            str(HERE.parents[1] / "native/out/rex-agent-resume"),
+            "__bench",
+        ]
     for name, cmd in candidates.items():
 
         def launch(paths):
@@ -168,7 +171,7 @@ def compare(home, baseline, runs, workers):
                     "-Wall",
                     "-Wextra",
                     "-Werror",
-                    str(HERE / "macos.c"),
+                    str(HERE.parents[1] / "native/macos.c"),
                     "-o",
                     str(library),
                 ],

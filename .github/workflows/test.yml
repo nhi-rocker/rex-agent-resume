@@ -4,10 +4,36 @@ permissions:
   contents: read
 jobs:
   test:
-    runs-on: macos-latest
-    timeout-minutes: 5
+    runs-on: macos-15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Fetch pinned Blood compiler for Apple Silicon
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: c25990eff1787df0a1be04a66173f5f46c32d0c9c90766ec3b28a70d6f17d5c4
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          cd "$RUNNER_TEMP"
+          url=$(gh api repos/anomalyco/blood/releases/tags/v0.0.22 |
+            jq -er --arg digest "sha256:$SHA" '.assets[] | select(.digest==$digest) | .browser_download_url')
+          curl --fail --location --output blood.tar.gz "$url"
+          echo "$SHA  blood.tar.gz" | shasum -a 256 -c -
+          mkdir toolchain
+          tar -xf blood.tar.gz -C toolchain
+          compiler=$(find "$PWD/toolchain" -name blood -type f -print -quit)
+          test -x "$compiler"
+          dirname "$compiler" >> "$GITHUB_PATH"
+      - name: Build and test native binary
+        working-directory: native
+        run: |
+          blood check
+          blood lint
+          blood test --release
+          mkdir -p out
+          blood build resume.main -o out/rex-agent-resume
       - run: /usr/bin/python3 -m unittest discover -s tests -v
+      - run: /usr/bin/python3 -I experiments/blood/verify_monitor.py

@@ -1,0 +1,96 @@
+namespace resume
+
+fn action(app: str, id: str) -> str {
+    if id.is_empty() { return "clear=1" }
+    let exe = std.enc.base64_str(app, .Standard)
+    let key = if app == "agy" { "--conversation" } else if app == "codex" { "resume" } else { "--session" }
+    let flag = std.enc.base64_str(key, .Standard)
+    let arg = std.enc.base64_str(id, .Standard)
+    "argv=$exe,$flag,$arg"
+}
+
+fn report(app: str, pid: i64, id: str, token: str) -> str needs { Darwin } {
+    let body = "pid=$pid:time=${Darwin.now()}:${action(app,id)}"
+    let mac = hash("$body:$token")
+    if mac.is_empty() { return "" }
+    "\x1b]7577;$body:mac=$mac\x1b\\"
+}
+
+fn monitor(app: str, directory: str, requested: str) -> u8 needs { Darwin, std.sys.Env, std.sys.Stdio } {
+    let token = std.os.env("OSC7577_TOKEN") ?? ""
+    if token.is_empty() || directory.is_empty() { return 2 }
+    let since = Darwin.millis()
+    let pid = Darwin.start()
+    if pid < 0 { return 2 }
+    if pid == 0 { return 0 }
+    let last: str = ""
+    let uncertain = false
+    while Darwin.alive(1000) == 1 {
+        let id = if app == "opencode" {
+            if Darwin.oc(directory,requested,since) == 0 { continue }
+            requested.clone()
+        } else {
+            let .Some(current) = scan(app,realpath(directory)) else { continue }
+            move current
+        }
+        // Ignore a one-scan gap during a switch. A persistently ambiguous
+        // scan must not keep pointing Rex at the previous conversation.
+        if id.is_empty() && !uncertain {
+            uncertain = true
+            continue
+        }
+        uncertain = false
+        if id == last { continue }
+        let frame = report(app,pid, id, token)
+        if frame.is_empty() || Darwin.alive(0) != 1 { break }
+        try {
+            std.sys.Stdio.write_out(frame)?
+        } catch {
+            std.sys.IoError { .. } => { return 2 }
+        }
+        if app == "opencode" { break }
+        last = move id
+    }
+    0
+}
+
+fn start(app: str, mode: str) -> u8 needs { Darwin, std.sys.Env, std.sys.Stdio } {
+    let home = env("HOME","")
+    if !home.starts_with("/") || !env("REX_BLOCK","").starts_with("block:") { return 2 }
+    if app == "agy" { return monitor(app,"$home/.gemini/antigravity-cli/presence","") }
+    if app == "codex" {
+        let base = env("CODEX_HOME","$home/.codex")
+        return monitor(app,"$base/sessions","")
+    }
+    if app == "opencode" && valid_session(mode) {
+        let data = env("XDG_DATA_HOME","$home/.local/share")
+        return monitor(app,env("OPENCODE_DB","$data/opencode/opencode.db"),mode)
+    }
+    2
+}
+
+fn codex_id(paths: Vec<str>) -> str needs { Darwin } {
+    let prefix = "${paths[0]}/"
+    let found: str = ""
+    for k in 1..paths.len() {
+        let path = paths[k]
+        if !path.starts_with(prefix) || !path.ends_with(".jsonl") { continue }
+        let parts = path.split("/")
+        let leaf = parts[parts.len()-1]
+        if !leaf.starts_with("rollout-") || leaf.len() < 50 { continue }
+        let suffix = leaf.len()-42
+        if !leaf.is_char_boundary(suffix) { continue }
+        let id = leaf[suffix..leaf.len()-6]
+        if !valid_id(id) { continue }
+        let buffer = std.bytes.Bytes.zeroed(2000000)
+        let n = Darwin.header(path, mut buffer.slice_mut(0,2000000))
+        if n <= 0 { continue }
+        let row = std.json.Value.parse_bytes(buffer.view_range(0,n.to_u64())) ?? std.json.Value.Null
+        let payload = field(row,"payload")
+        if text(field(row,"type")) != "session_meta" || text(field(payload,"source")) != "cli" ||
+            text(field(payload,"id")) != id { continue }
+        if !found.is_empty() && found != id { return "" }
+        found = id.clone()
+    }
+    move found
+}

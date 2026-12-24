@@ -1,0 +1,60 @@
+namespace resume
+
+fn sync_lua(mut changes: Vec<Change>, paths: Locations, name: str, destination: str) -> bool needs { Darwin,std.sys.Process,std.sys.Fs } fails { Problem } {
+    let dir = std.path.parent(paths.config) ?? ""
+    let path = "$dir/$destination"
+    let mode = Darwin.mode(path)
+    if mode == -1 { return false }
+    require(mode >= 0,"Refusing to replace symlink or directory: $path")?
+    let source = paths.source
+    let file = "lua/$name"
+    let data = read("$source/$file")?
+    if data != read(path)? {
+        let oid = command(["git","-C",source.clone(),"hash-object","--",path.clone()])?.trim()
+        let history = command(["git","-C",source.clone(),"rev-list","--objects","HEAD","--",file.clone()])?
+        require(has(history.lines(),"$oid $file"),"Unrecognized or edited Lua file: $path")?
+        stage(mut changes,path,move data,mode)?
+    }
+    true
+}
+
+fn update(paths: Locations, opts: Options) -> u8 needs { Darwin,std.sys.Process,std.sys.Fs,std.sys.Env,std.sys.Stdio } fails { Problem } {
+    let root = paths.source
+    let top = command(["git","-C",root.clone(),"rev-parse","--show-toplevel"])?.trim()
+    require(realpath(top)==realpath(root),"Run update from a standalone checkout")?
+    let dirty=command(["git","-C",root.clone(),"status","--porcelain","--untracked-files=no"])?
+    require(dirty.is_empty(),"Commit or stash tracked changes before updating.")?
+    let revision: Vec<str> = ["git","-C",root.clone(),"rev-parse","HEAD"]
+    let before=command(revision)?.trim()
+    if !opts.local_only {
+        try { let _=command(["git","-C",root.clone(),"pull","--ff-only","--quiet"])? } catch {
+            Problem { .. } => fail Problem { message:"git pull failed. Check the remote and upstream branch." }
+        }
+        let after=command(revision)?.trim()
+        if before!=after {
+            print_line("Updated checkout $before → $after")
+            // Re-enter the freshly checked out build script in a clean process.
+            return 42
+        }
+    }
+    print_line("Rex Agent Resume  ·  Update $before")
+    let changes: Vec<Change> = []
+    let module=sync_lua(mut changes,paths,"agent_resume.lua","agent_resume.lua")?
+    let dashboard=sync_lua(mut changes,paths,"dashboard.lua","agent_resume_dashboard.lua")?
+    let installed=Darwin.mode("${paths.root}/install.json") != -1
+    if !module && !dashboard && !installed {
+        print_line("Checkout only. No managed files to refresh.")
+        return 0
+    }
+    let validate=config_changes(mut changes,paths,opts)? || module || dashboard
+    apply(changes,false,validate)?
+    if changes.is_empty() { print_line("Installed files are up to date.") }
+    if validate {
+        try { let _=command(["rex","config","reload"])? } catch {
+            Problem { .. } => fail Problem {message:"Files saved. Run rex config reload from a Rex shell."}
+        }
+        print_line("✓ Rex configuration reloaded")
+    }
+    if dashboard || module { print_line("Reopen any running dashboards to see changes.") }
+    0
+}

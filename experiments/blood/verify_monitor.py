@@ -17,7 +17,7 @@ from unittest.mock import patch
 import uuid
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))
+sys.path.insert(0, str(HERE.parents[1] / "tests/reference"))
 import runtime  # noqa: E402
 
 STUB = """#!/bin/sh

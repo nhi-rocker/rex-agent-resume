@@ -1,11 +1,7 @@
-import io
 import os
 import json
-import sys
-from contextlib import redirect_stdout
-from unittest.mock import patch
 
-import manage
+from reference import manage
 from test_resume import Sandbox
 
 
@@ -39,13 +35,7 @@ class Native(Sandbox):
         )
 
     def install(self, *apps):
-        with (
-            patch.object(
-                sys, "argv", ["rex-agent-resume", "install", "--agents", *apps]
-            ),
-            redirect_stdout(io.StringIO()),
-        ):
-            return manage.main()
+        return self.command("install", "--agents", *apps)[0]
 
     def test_native_only_leaves_files_untouched(self):
         self.assertEqual(self.install("fx", "pi"), 0)
@@ -82,7 +72,6 @@ class Native(Sandbox):
         self.assertEqual(self.install("fx"), 0)
 
     def test_doctor_lists_both_native_agents(self):
-        with redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(manage.doctor(), 0)
-        self.assertEqual(output.getvalue().count("native CLI"), 2)
-        self.assertEqual(output.getvalue().count("rule configured"), 2)
+        _, output = self.command("doctor")
+        self.assertEqual(output.count("native CLI"), 2)
+        self.assertEqual(output.count("rule configured"), 2)

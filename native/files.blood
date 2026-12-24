@@ -1,0 +1,100 @@
+namespace resume
+
+struct Locations {
+    home: str
+    root: str
+    config: str
+    login: str
+    source: str
+}
+
+fn locations() -> Locations needs { std.sys.Env } fails { Problem } {
+    let home = env("HOME","")
+    let config_dir = env("XDG_CONFIG_HOME","$home/.config")
+    let config = env("REX_CONFIG","$config_dir/rex/init.lua")
+    let shell = env("ZDOTDIR",home)
+    let source = env("REX_AGENT_SOURCE","")
+    require(home.starts_with("/") && config.starts_with("/") && shell.starts_with("/") && source.starts_with("/"),"Use absolute home and configuration paths")?
+    Locations { home:home.clone(), root:"$home/.local/share/rex-agent-resume", config, login:"$shell/.zlogin", source }
+}
+
+fn read(path: str) -> Vec<u8> needs { std.sys.Fs } fails { Problem } {
+    try { std.bytes.Bytes.into_vec(std.sys.Fs.read_regular_bounded_nofollow(path,33554432)?) } catch {
+        std.sys.IoError { .. } => fail Problem { message:"Cannot read $path" }
+    }
+}
+
+fn content(path: str) -> str needs { std.sys.Fs, Darwin } fails { Problem } {
+    let mode = Darwin.mode(path)
+    if mode == -1 { return "" }
+    require(mode >= 0, "Refusing non-file or symlink: $path")?
+    try { std.text.from_utf8(read(path)?)? } catch {
+        std.Malformed { .. } => fail Problem { message:"Invalid UTF-8: $path" },
+        _ => ?
+    }
+}
+
+struct Change {
+    path: str
+    before: Vec<u8>
+    after: Vec<u8>
+    old_mode: i32
+    new_mode: i32
+}
+
+fn stage(mut changes: Vec<Change>, path: str, move data: Vec<u8>, mode: i32) needs { Darwin,std.sys.Fs } fails { Problem } {
+    let old = Darwin.mode(path)
+    require(old >= -1,"Refusing non-file or symlink: $path")?
+    let before: Vec<u8> = if old >= 0 { read(path)? } else { [] }
+    if old < 0 && mode < 0 || old >= 0 && mode >= 0 && before == data { return }
+    let actual = if old >= 0 && mode >= 0 { old } else { mode }
+    changes.push(Change { path:path.clone(), before, after:data, old_mode:old, new_mode:actual })
+}
+
+fn mkdirs(path: str, mut made: Vec<str>) needs { Darwin } fails { Problem } {
+    let mode = Darwin.mode(path)
+    if mode == -2 { return }
+    if mode == -3 && Darwin.mode(realpath(path)) == -2 { return }
+    require(mode == -1 && path != "/","Directory unavailable: $path")?
+    let parent = std.path.parent(path) ?? "/"
+    require(parent != path && !parent.is_empty(),"Invalid directory: $path")?
+    mkdirs(parent,mut made)?
+    require(Darwin.mkdir(path)==1,"Cannot create $path")?
+    made.push(path.clone())
+}
+
+fn put(path: str, bytes: [u8], mode: i32) -> bool needs { Darwin } {
+    if mode < 0 { return Darwin.remove(path,0)==1 }
+    Darwin.save(path,bytes,mode)==1
+}
+
+priv fn apply(changes: Vec<Change>, dry: bool, validate: bool) needs { Darwin,std.sys.Fs,std.sys.Process,std.sys.Stdio } fails { Problem } {
+    let made: Vec<str> = []
+    let written: u64 = 0
+    try {
+        for change in changes {
+            let path = change.path
+            let verb = if change.new_mode < 0 { "Remove" } else { "Write" }
+            print_line("$verb $path")
+            if dry { continue }
+            require(Darwin.mode(path)==change.old_mode && (change.old_mode<0 || read(path)? == change.before),"File changed during installation: $path")?
+            mkdirs(std.path.parent(path) ?? "/",mut made)?
+            require(put(path,change.after,change.new_mode),"Cannot change $path")?
+            written += 1
+        }
+        if validate && !dry { let _ = command(["rex","config","check"])? }
+    } catch {
+        Problem { message } => {
+            while written > 0 {
+                written -= 1
+                let c = changes[written]
+                if !put(c.path,c.before,c.old_mode) { std.sys.Stdio.eprintln("Rollback failed for ${c.path}") }
+            }
+            while !made.is_empty() {
+                let directory: str = made.pop() ?? ""
+                let _ = Darwin.remove(directory,1)
+            }
+            fail Problem { message:message.clone() }
+        }
+    }
+}

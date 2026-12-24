@@ -1,0 +1,9 @@
+Package {
+    name: "resume"
+    toolchain: "0.0.22"
+    entry: "resume.main"
+    ffi: Ffi {
+        symbols: ["parent_paths", "start_monitor", "owner_alive", "timestamp_seconds", "system_sha256", "oc_match", "rex_random", "rex_realpath", "rollout_header", "rex_mode", "rex_write", "rex_mkdir", "rex_remove", "rex_now_ms", "rex_tty", "rex_executable", "rex_script"]
+        macos: Link { c_sources: ["macos.c", "platform.c"], libs: ["sqlite3"] }
+    }
+}

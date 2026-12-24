@@ -1,18 +1,18 @@
 """Regressions for installation, discovery and process ownership."""
 
-import io
 import json
 import os
 from pathlib import Path
 import sqlite3
 import subprocess
 import uuid
-from contextlib import closing, redirect_stdout
+from contextlib import closing
 from unittest.mock import patch
 
-import manage
-import runtime
-from test_resume import Sandbox
+from reference import manage
+from reference import runtime
+from test_resume import Sandbox, SOURCE
+import pty
 
 
 class Configuration(Sandbox):
@@ -29,8 +29,13 @@ class Configuration(Sandbox):
             self.assertEqual(path.read_bytes(), b"first\nsecond\n")
 
     def test_upgrades_old_body_but_refuses_user_edits(self):
-        with patch.object(manage, "SHELL", "# old version"):
-            self.configure()
+        self.configure()
+        path = self.root / "install.json"
+        data = json.loads(path.read_text())
+        block = data["sections"][str(self.login)]
+        block["body"] = block["body"].replace(manage.SHELL, "# old version")
+        self.login.write_text(block["body"])
+        path.write_text(json.dumps(data))
         self.assertTrue(self.login.read_bytes().startswith(b"# >>>"))
         self.configure()
         self.assertIn(manage.SHELL, self.login.read_text())
@@ -69,7 +74,7 @@ class Configuration(Sandbox):
 
     def test_symlinked_management_cli(self):
         link = self.home / "cli"
-        link.symlink_to(manage.SOURCE / "rex-agent-resume")
+        link.symlink_to(SOURCE / "rex-agent-resume")
         subprocess.run([link, "--help"], stdout=subprocess.DEVNULL, check=True)
 
     def test_doctor_checks_real_binary_and_pane(self):
@@ -90,14 +95,13 @@ class Configuration(Sandbox):
         (self.home / "rex").write_text(
             "#!/bin/sh\necho '" + json.dumps({"resume_rules": [rule]}) + "'\n"
         )
-        with redirect_stdout(io.StringIO()) as output:
-            self.assertNotEqual(manage.doctor(), 0)
-            executable("agy")
-            self.assertEqual(manage.doctor(verbose=True), 0)
-            os.environ["REX_BLOCK"] = "bogus"
-            self.assertNotEqual(manage.doctor(), 0)
-        self.assertIn("script launcher", output.getvalue())
-        self.assertNotIn("fixture", output.getvalue())
+        self.assertNotEqual(self.command("doctor", check=False)[0], 0)
+        executable("agy")
+        _, output = self.command("doctor", "--verbose")
+        os.environ["REX_BLOCK"] = "bogus"
+        self.assertNotEqual(self.command("doctor", check=False)[0], 0)
+        self.assertIn("script launcher", output)
+        self.assertNotIn("fixture", output)
 
     def test_custom_launcher_summary_checks_each_rule(self):
         directory = self.home / ".config/rex/bin"
@@ -118,9 +122,8 @@ class Configuration(Sandbox):
             (self.home / "rex").write_text(
                 "#!/bin/sh\necho '" + json.dumps(rules) + "'\n"
             )
-            with redirect_stdout(io.StringIO()) as out:
-                self.assertEqual(manage.doctor(), rc)
-            summary = out.getvalue()
+            result, summary = self.command("doctor", check=False)
+            self.assertEqual(result, rc, summary)
             self.assertIn("Custom launchers", summary)
             self.assertIn("rule missing" if rc else "rule configured", summary)
             for hidden in (
@@ -132,25 +135,28 @@ class Configuration(Sandbox):
                 self.assertNotIn(hidden, summary)
 
     def test_doctor_terminal_colors_and_plain_output(self):
-        class Terminal(io.StringIO):
-            encoding = "utf-8"
-
-            def isatty(self):
-                return True
+        def capture():
+            master, slave = pty.openpty()
+            try:
+                result = subprocess.run(
+                    [SOURCE / "rex-agent-resume", "doctor"], stdout=slave, timeout=5
+                )
+                self.assertEqual(result.returncode, 1)
+                return os.read(master, 4096).decode()
+            finally:
+                os.close(slave)
+                os.close(master)
 
         os.environ.update(REX_BLOCK="block:test", TERM="xterm-256color")
-        with redirect_stdout(Terminal()) as styled:
-            self.assertEqual(manage.doctor(), 1)
-        self.assertIn("\x1b[32m✓", styled.getvalue())
-        self.assertIn("\x1b[31m✗", styled.getvalue())
-        self.assertIn("Needs attention", styled.getvalue())
-        with patch.dict(os.environ, NO_COLOR="1"), redirect_stdout(Terminal()) as plain:
-            manage.doctor()
-        self.assertIn("✓ Rex pane", plain.getvalue())
-        self.assertNotIn("\x1b", plain.getvalue())
-        with redirect_stdout(io.StringIO()) as piped:
-            manage.doctor()
-        self.assertTrue(piped.getvalue().isascii())
+        styled = capture()
+        self.assertIn("\x1b[32m✓", styled)
+        self.assertIn("\x1b[31m✗", styled)
+        self.assertIn("Needs attention", styled)
+        with patch.dict(os.environ, NO_COLOR="1"):
+            plain = capture()
+        self.assertIn("✓ Rex pane", plain)
+        self.assertNotIn("\x1b", plain)
+        self.assertTrue(self.command("doctor", check=False)[1].isascii())
 
 
 class Discovery(Sandbox):
@@ -179,30 +185,38 @@ class Discovery(Sandbox):
             "--prompt-interactive=hello",
             "-r=id",
         ]:
-            self.assertEqual(runtime.plan("agy", [arg]), ([arg], ""))
+            self.assertEqual(self.plan("agy", [arg]), ([arg], ""))
         for cmd in ["exec", "mcp", "login"]:
             args = ["--no-daemon", cmd, "hello"]
-            self.assertEqual(runtime.plan("codex", args), (args, None))
+            self.assertEqual(self.plan("codex", args), (args, None))
 
     def test_broken_path_and_nested_multiplexers_pass_through(self):
         loop = self.home / "loop"
         loop.symlink_to(loop)
-        (self.home / "codex").touch(mode=0o700)
+        self.configure(apps=["codex"])
+        binary = self.home / "codex"
+        binary.write_text('#!/bin/sh\necho "argcount=$#"\n')
+        binary.chmod(0o700)
         os.environ.update(
-            PATH=f"{loop}:{self.home}", REX_BLOCK="block:test", OSC7577_TOKEN="fixture"
+            PATH=f"{self.root}/bin:{loop}:{self.home}",
+            REX_BLOCK="block:test",
+            OSC7577_TOKEN="fixture",
         )
         for var in ("TMUX", "STY"):
-            with (
-                patch.dict(os.environ, {var: "nested"}),
-                patch.object(os, "isatty", return_value=True),
-                patch.object(os, "execv") as execute,
-                patch.object(runtime.subprocess, "run") as run,
-            ):
-                runtime.launch("codex", [])
-                run.assert_not_called()
-                execute.assert_called_once_with(
-                    str(self.home / "codex"), [str(self.home / "codex")]
-                )
+            with patch.dict(os.environ, {var: "nested"}):
+                master, slave = pty.openpty()
+                try:
+                    subprocess.run(
+                        [self.root / "bin/codex"],
+                        stdin=slave,
+                        stdout=slave,
+                        check=True,
+                        timeout=5,
+                    )
+                    self.assertEqual(os.read(master, 4096).strip(), b"argcount=0")
+                finally:
+                    os.close(master)
+                    os.close(slave)
 
     def test_opencode_needs_observed_session_in_project(self):
         path = self.home / "db"
@@ -271,8 +285,7 @@ class RuleAlternatives(Sandbox):
             "#!/bin/sh\necho '" + json.dumps({"resume_rules": rules}) + "'\n"
         )
         rex.chmod(0o700)
-        with redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(manage.doctor(), 0)
-        self.assertEqual(out.getvalue().count("compatible rule"), 3)
-        self.assertNotIn("launcher active", out.getvalue())
+        _, output = self.command("doctor")
+        self.assertEqual(output.count("compatible rule"), 3)
+        self.assertNotIn("launcher active", output)
         self.assertFalse(self.root.exists())

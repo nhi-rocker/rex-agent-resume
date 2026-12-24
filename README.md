@@ -18,6 +18,10 @@ The dashboard is read-only. **Ready** means Rex selected a trusted resume record
 
 Prefer the command palette? [Set up **Agent Resume Dashboard**](lua/README.md#command-palette) to open it once per session and jump back to it anytime.
 
+## Native CLI preview
+
+This branch rewrites the optional management CLI and monitors in [Blood](native/README.md) with a macOS C adapter. Building from source requires Blood 0.0.22 and Xcode Command Line Tools on Apple Silicon. The Lua dashboard above is unchanged.
+
 ## Supported agents
 
 Codex, Claude Code, fx, and Pi can use native resume. Optional macOS launchers support Antigravity CLI (`agy`), OpenCode 2 (experimental), and Codex compatibility mode.

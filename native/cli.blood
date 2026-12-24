@@ -1,0 +1,30 @@
+namespace resume
+
+fn help() needs { std.sys.Stdio } {
+    print_line("Rex Agent Resume  ·  macOS\n\n  install [--dry-run] [--agents codex agy opencode fx pi]\n          [--codex-mode native|no-daemon|compat] [--no-daemon]\n  update [--local]\n  uninstall [--dry-run]\n  doctor [-v|--verbose]\n  status [block-id]\n\nDefault: check native Codex, install agy if present. OpenCode is opt-in.")
+}
+
+fn cli(args: Vec<str>) -> u8 needs { Darwin,std.sys.Stdio,std.sys.Process,std.sys.Env,std.sys.Fs } fails { Problem } {
+    if args.is_empty() || has(args,"--help") || has(args,"-h") { help(); return 0 }
+    let opts = options(args)?
+    let paths = locations()?
+    if opts.action=="doctor" { return doctor(paths,opts.verbose)? }
+    if opts.action=="update" { return update(paths,opts)? }
+    if opts.action=="status" {
+        status(if opts.block.is_empty() { env("REX_BLOCK","") } else { opts.block.clone() })?
+        return 0
+    }
+    require(opts.action=="install" || opts.action=="uninstall","Unknown command. See --help.")?
+    let changes: Vec<Change> = []
+    let _ = config_changes(mut changes,paths,opts)?
+    apply(changes,opts.dry,false)?
+    if changes.is_empty() { print_line("No files changed.") }
+    else if !opts.dry {
+        if opts.action=="uninstall" {
+            let _ = Darwin.remove("${paths.root}/bin",1)
+            let _ = Darwin.remove(paths.root,1)
+        }
+        print_line("Run rex config check, then rex config reload. Open a new Rex login shell.")
+    }
+    0
+}
