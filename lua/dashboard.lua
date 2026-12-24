@@ -30,14 +30,16 @@ end
 
 -- Save the dashboard target before event handlers can change the default pane.
 local own_session, own_block = rex.session_id, rex.block_id
-local function columns()
+local function dimensions()
   local ok, size = pcall(function()
     return rex.block.call("com.superlogical.terminal","size",{
       session_id=own_session, block_id=own_block,
     })
   end)
   local n = ok and type(size)=="table" and tonumber(size.columns or size.cols)
-  return math.max(40, math.min(240, n or tonumber(os.getenv("COLUMNS")) or 80))
+  local height = ok and type(size)=="table" and tonumber(size.rows)
+  local width = math.min(240, n or tonumber(os.getenv("COLUMNS")) or 80)
+  return math.max(1,width-1), height or tonumber(os.getenv("LINES"))
 end
 
 local function fit(label, width)
@@ -110,9 +112,75 @@ local function hints(lines, rows, width)
 end
 
 local last_frame
+local function draw(lines)
+  local frame = table.concat(lines,"\n")
+  if frame == last_frame then return end
+  last_frame = frame
+  if demo then
+    io.write(frame .. "\n")
+  else
+    -- Overwrite in place. A full-screen erase can put the old header into
+    -- scrollback while the palette's new tab is still being sized.
+    local body = table.concat(lines,"\027[K\n")
+    io.write("\027[?2026h\027[H" .. body .. "\027[J\027[?2026l")
+  end
+  io.flush()
+end
+
+-- In narrow panes, share the status across a group to leave room for names.
+local function compact(rows, ready, incomplete, unreadable, other, width, height)
+  local lines = {}
+  local function add(text, color)
+    if #text > width then text = fit(text,width) end
+    lines[#lines+1] = color and paint(color,text) or text
+  end
+  add(demo and "REX / RESUME   DEMO" or "REX / RESUME   LIVE","1;36")
+  local check = #rows-ready
+  add(ready .. " ready / " .. check .. " to check",check>0 and 33 or 32)
+  if unreadable>0 then add(unreadable .. " unreadable",33) end
+  if incomplete then add("Incomplete session list",33) end
+  local function entry(item)
+    local suffix = width >= 35 and ("  "..item[2]) or ""
+    local available = width - #suffix - 10
+    if available < 4 then return add(item[3]) end
+    lines[#lines+1] = fit(item[3],8) .. "  " .. fit(item[1],available) .. paint("2",suffix)
+  end
+  local previous
+  local headings = {}
+  for _,item in ipairs(rows) do
+    local state=item[4]
+    if state ~= previous then
+      headings[#lines+1] = true
+      if width>=16 then
+        lines[#lines+1] = paint(colors[state],labels[state])
+      else
+        add(labels[state]:match(" (%S+)$"),colors[state])
+      end
+      previous=state
+    end
+    entry(item)
+  end
+  if #rows==0 and unreadable==0 and not incomplete then add("No agents detected") end
+  if audit and #other>0 then
+    add("Other terminals",2)
+    for _,item in ipairs(other) do entry(item) end
+  end
+  local footer = #other>0 and (#other .. " other / Ctrl-C") or "Ctrl-C to exit"
+  if height and height > 0 and #lines >= height then
+    -- Keep the totals and first issues on screen, even with the keyboard open.
+    local keep = math.max(0,height-1)
+    if headings[keep] then keep=keep-1 end
+    local hidden = #lines-keep
+    for i=#lines,keep+1,-1 do lines[i]=nil end
+    footer = hidden .. " more lines / Ctrl-C"
+  end
+  add(footer,2)
+  draw(lines)
+end
+
 local function render(rows, incomplete, unreadable, other)
-  unreadable, other = unreadable or 0, other or 0
-  local width = columns() - 1
+  unreadable, other = unreadable or 0, other or {}
+  local width,height = dimensions()
   local pane = width >= 55
   local session_width = width - (pane and 40 or 32)
   local function row(label, id, name, status)
@@ -135,6 +203,9 @@ local function render(rows, incomplete, unreadable, other)
       count.ready = count.ready + 1
     end
     counts[name] = count
+  end
+  if width < 39 then
+    return compact(rows,ready,incomplete,unreadable,other,width,height)
   end
   local check = #rows-ready
   local lines = {
@@ -162,7 +233,7 @@ local function render(rows, incomplete, unreadable, other)
   end
   lines[#lines+1] = ""
   if check > 0 then hints(lines,rows,width) end
-  local count = type(other) == "table" and #other or 0
+  local count = #other
   if audit and count > 0 then
     lines[#lines+1] = paint("2","  OTHER TERMINALS")
     for _, item in ipairs(other) do
@@ -172,18 +243,10 @@ local function render(rows, incomplete, unreadable, other)
   local noun = count == 1 and " other pane" or " other panes"
   local prefix = count > 0 and (count .. noun .. "  ·  ") or ""
   lines[#lines+1] = paint("2","  " .. prefix .. "Ctrl-C to exit")
-  local frame = table.concat(lines,"\n")
-  if frame == last_frame then return end
-  last_frame = frame
-  if demo then
-    io.write(frame .. "\n")
-  else
-    -- Overwrite in place. A full-screen erase can put the old header into
-    -- scrollback while the palette's new tab is still being sized.
-    local body = table.concat(lines,"\027[K\n")
-    io.write("\027[?2026h\027[H" .. body .. "\027[J\027[?2026l")
+  if height and height > 0 and #lines > height then
+    return compact(rows,ready,incomplete,unreadable,other,width,height)
   end
-  io.flush()
+  draw(lines)
 end
 
 if demo then
@@ -299,4 +362,7 @@ for _, event in ipairs({"terminal.program_resume_changed","terminal.process_chan
                          "session_created","session_destroyed"}) do
   rex.on(event,changed)
 end
+rex.on("terminal.size_changed",function(ctx)
+  if not own_block or ctx.block_id == own_block then changed() end
+end)
 changed()

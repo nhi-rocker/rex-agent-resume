@@ -157,7 +157,7 @@ assert(output:find("Could not inspect 2") and output:find("0 to check"),output)
     def test_dashboard_includes_unregistered_agents_and_adapts_to_width(self):
         self.check("""
 rex.args = {}
-local output,handlers,width = "",{},96
+local output,handlers,width,height = "",{},96,40
 os = {getenv=function() return "plain" end}
 io = {write=function(frame) output=frame end,flush=function() end}
 rex.on = function(name,fn) handlers[name]=fn end
@@ -180,7 +180,7 @@ rex.session.list_blocks = function()
 end
 rex.block.call = function(_,method,args)
   local id=args.block_id
-  if method=="size" then return {columns=width} end
+  if method=="size" then return {columns=width,rows=height} end
   if method=="process" then return processes[id] end
   if method=="program_status" then
     if id=="cccccc" then return {records={{effective_app="OpenCode"}}} end
@@ -199,8 +199,14 @@ assert(output:find("OpenCode 1/4") and output:find("agy 0/2"),output)
 assert(output:find("Unregistered") < output:find("✓ Ready"),output)
 assert(output:find("1 other pane") and not output:find("dddddd"),output)
 width=48
-handlers["terminal.program_status_changed"]()
+handlers["terminal.size_changed"]({})
 assert(output:find("…") and not output:find("PANE") and not output:find(label),output)
+width,height=32,7
+handlers["terminal.size_changed"]({})
+assert(output:find("more lines") and output:find("5 to check"),output)
+width,height=96,40
+handlers["terminal.size_changed"]({})
+assert(output:find(label) and output:find("PANE") and not output:find("more lines"),output)
 """)
 
     def test_demo_does_not_query_live_conversations(self):
@@ -366,4 +372,31 @@ run()
 assert(opened==4)
 rex.session.list_blocks=function() return nil,"offline" end
 assert(not pcall(run) and opened==4)
+""")
+
+    def test_dashboard_fits_phone_widths_without_wrapping(self):
+        self.check(r"""
+rex.args={demo="true"}
+local output,width,height
+os={getenv=function() return nil end}
+io={write=function(s) output=s end,flush=function() end}
+rex.block.call=function() return {columns=width,rows=height} end
+local function check_size(w,h)
+  width,height=w,h
+  package.loaded["dashboard"]=nil
+  require("dashboard")
+  local plain=output:gsub("\027%[[%d;]*[A-Za-z]","")
+  for line in plain:gmatch("[^\n]+") do
+    local cells=line:gsub("[\128-\191]","")
+    assert(#cells < width, tostring(w).." columns overflow: "..line)
+  end
+  local _,rows=plain:gsub("\n","")
+  assert(rows<=height, tostring(h).." rows overflow: "..plain)
+  assert(plain:find("Untrusted") and plain:find("Unregistered"),plain)
+  if h<14 then assert(plain:find("more lines"),plain) end
+  assert(plain:find("6 ready") and plain:find("2 to check"),plain)
+end
+for _,w in ipairs({24,28,32,36,39,40,42,48,55,56,74,80}) do
+  for _,h in ipairs({8,12,16,24,40}) do check_size(w,h) end
+end
 """)
