@@ -20,7 +20,14 @@ Prefer the command palette? [Set up **Agent Resume Dashboard**](lua/README.md#co
 
 ## Native CLI
 
-The optional CLI and agent monitors use [Blood](native/README.md) with a macOS C adapter. Building the CLI requires an Apple Silicon Mac running macOS 15+, Blood 0.0.22, and Xcode Command Line Tools. The Lua dashboard works independently.
+The optional CLI builds on first use. On Apple Silicon with macOS 15+, install [Blood 0.0.22](https://github.com/anomalyco/blood#get-started) and Xcode Command Line Tools, then run this in Rex:
+
+```sh
+cd ~/rex-agent-resume
+./rex-agent-resume install && rex config check && rex config reload
+```
+
+The default install checks Codex’s native rule and adds a launcher for Antigravity CLI (`agy`) if present. Open a **new Rex tab** and run `./rex-agent-resume doctor` from the repo. See the [build guide](native/README.md#build) and [agent-specific options](docs/agents.md#agent-specific-options).
 
 ## Supported agents
 
