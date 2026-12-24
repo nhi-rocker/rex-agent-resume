@@ -148,6 +148,7 @@ assert(output:find("Check again"),output)
 reports,fg = {}, "zsh"
 handlers["terminal.process_changed"]()
 assert(output:find("0 to check") and not output:find("aaaaaa"),output)
+assert(output:find("2 other panes  ·  Ctrl-C to exit",1,true),output)
 failed=true
 handlers["terminal.process_changed"]()
 assert(output:find("Could not inspect 2") and output:find("0 to check"),output)
@@ -214,6 +215,7 @@ rex.block.call = function(_,method)
   return {columns=74}
 end
 require("dashboard")
+assert(output:find("Ctrl-C to exit",1,true) and not output:find("other pane"),output)
 assert(output:find("DEMO") and output:find("5 ready") and output:find("2 to check"),output)
 assert(output:find("agy 1/2") and output:find("OpenCode 0/1"),output)
 """)

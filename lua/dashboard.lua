@@ -170,7 +170,8 @@ local function render(rows, incomplete, unreadable, other)
     end
   end
   local noun = count == 1 and " other pane" or " other panes"
-  lines[#lines+1] = paint("2","  " .. count .. noun .. "  ·  Ctrl-C to exit")
+  local prefix = count > 0 and (count .. noun .. "  ·  ") or ""
+  lines[#lines+1] = paint("2","  " .. prefix .. "Ctrl-C to exit")
   local frame = table.concat(lines,"\n")
   if frame == last_frame then return end
   last_frame = frame

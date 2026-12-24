@@ -53,7 +53,5 @@
 <text x="192" y="499" fill="#c3d6e2">Review trust rules with rex config check.</text>
 <text x="48" y="527" fill="#efb84a">agy</text>
 <text x="192" y="527" fill="#c3d6e2">Resume via agy --conversation &lt;id&gt; with the launcher.</text>
-<text x="48" y="583" fill="#90a4b4">0 other panes</text>
-<text x="228" y="583" fill="#90a4b4">·</text>
-<text x="264" y="583" fill="#90a4b4">Ctrl-C to exit</text>
+<text x="48" y="583" fill="#90a4b4">Ctrl-C to exit</text>
 </g></svg>
