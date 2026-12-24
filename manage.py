@@ -219,7 +219,9 @@ def configure(remove, agents, dry, codex_mode=None):
                 )
             entries = rule_details()
             rules = resume_rules(entries)
-            if rules is None or CODEX_COMMAND not in rules:
+            if rules is None or not any(
+                accepts_command(rule, CODEX_COMMAND) for rule in rules
+            ):
                 raise ValueError(
                     "Check the built-in codex resume <uuid> rule with rex config check."
                 )
@@ -229,7 +231,7 @@ def configure(remove, agents, dry, codex_mode=None):
                 if not previous and any(
                     e.get("changes") or e["rule"].get("flags")
                     for e in entries
-                    if e["rule"]["command"] == CODEX_COMMAND
+                    if accepts_command(e["rule"]["command"], CODEX_COMMAND)
                 ):
                     raise ValueError(
                         "Existing Codex trust customization. Review rex config check before adding --no-daemon."
@@ -351,6 +353,17 @@ def resume_rules(entries):
         return None
 
 
+def accepts_command(rule, expected):
+    """Rex can list alternatives for literal words. Keep matchers exact."""
+    if not isinstance(rule, list) or len(rule) != len(expected):
+        return False
+    return all(
+        actual == word
+        or (isinstance(word, str) and isinstance(actual, list) and word in actual)
+        for actual, word in zip(rule, expected)
+    )
+
+
 def native_check(app, executable, rules):
     """Return a display label and an optional problem. Native tools own their rules."""
     if not executable:
@@ -383,7 +396,8 @@ def native_check(app, executable, rules):
     if rules is None:
         return "rule unchecked", "Could not verify Rex rules. Run rex config check."
     if any(
-        [name, flag, matcher] in rules
+        accepts_command(rule, [name, flag, matcher])
+        for rule in rules
         for name in (app, executable, os.path.realpath(executable))
     ):
         return "rule configured", None
@@ -471,6 +485,7 @@ def doctor(verbose=False):
         problems.append("Could not verify Rex rules. Run rex config check.")
     expected = {
         "codex": CODEX_COMMAND,
+        "claude": ["claude", "--resume", {"match": "uuid"}],
         "agy": ["agy", "--conversation", {"match": "uuid"}],
         "opencode": ["opencode", "--session", {"match": "id"}],
     }
@@ -479,7 +494,7 @@ def doctor(verbose=False):
         p for p in os.get_exec_path() if os.path.realpath(p) != os.path.realpath(bindir)
     )
     native_count = 0
-    for app in APPS:
+    for app in (*APPS, "claude"):
         wrapper = bindir / app
         real = shutil.which(app, path=search)
         details.append(f"{app}: {real or 'missing'}")
@@ -488,10 +503,12 @@ def doctor(verbose=False):
             if not real:
                 problems.append("Install Codex or add it to PATH.")
             label = "native CLI" if codex_mode == "native" else "native --no-daemon"
-            trusted = rules is not None and CODEX_COMMAND in rules
+            trusted = rules is not None and any(
+                accepts_command(rule, CODEX_COMMAND) for rule in rules
+            )
             if trusted and codex_mode == "no-daemon":
                 trusted = any(
-                    e["rule"]["command"] == CODEX_COMMAND
+                    accepts_command(e["rule"]["command"], CODEX_COMMAND)
                     and e["rule"].get("flags", {}).get("--no-daemon") == "keep"
                     for e in entries
                 )
@@ -500,8 +517,23 @@ def doctor(verbose=False):
             desc = "rule configured" if trusted else "rule missing or unchecked"
             rows.append((app, f"{mark(bool(real))} {label:<19} {mark(trusted)} {desc}"))
             continue
+        trusted = (
+            None
+            if rules is None
+            else any(accepts_command(rule, expected[app]) for rule in rules)
+        )
         if app not in agents:
-            if not agents:
+            if real and (trusted or app == "claude"):
+                native_count += 1
+                label = "compatible rule" if trusted else "check Rex rule"
+                rows.append(
+                    (app, f"{mark(True)} {'CLI detected':<19} {mark(trusted)} {label}")
+                )
+                if rules is not None and not trusted:
+                    problems.append(
+                        f"Check the resume rule for {app} with rex config check."
+                    )
+            elif not agents and app != "claude":
                 rows.append(
                     (
                         app,
@@ -527,12 +559,11 @@ def doctor(verbose=False):
                     )
         if rules is None:
             trust = "rule unchecked"
-        elif expected[app] in rules:
-            trust = "rule configured"
+        elif trusted:
+            trust = "rule configured" if expected[app] in rules else "compatible rule"
         else:
             trust = "rule missing or customized"
             problems.append(f"Check the resume rule for {app} with rex config check.")
-        trusted = None if rules is None else expected[app] in rules
         rows.append((app, f"{mark(available)} {launcher:<19} {mark(trusted)} {trust}"))
     for app in NATIVE:
         executable = shutil.which(app)
@@ -545,7 +576,11 @@ def doctor(verbose=False):
             and not any(
                 isinstance(cmd, list)
                 and len(cmd) == 3
-                and cmd[1] == "--resume"
+                and (
+                    cmd[1] == "--resume"
+                    or isinstance(cmd[1], list)
+                    and "--resume" in cmd[1]
+                )
                 and str(cmd[0]).split("/")[-1] == "fx"
                 for cmd in rules or []
             )

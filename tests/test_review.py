@@ -224,3 +224,55 @@ class Discovery(Sandbox):
             self.assertTrue(runtime.confirmed_opencode(sid, 100))
             db.execute("UPDATE session_v2 SET directory='/'")
             self.assertFalse(runtime.confirmed_opencode(sid, 100))
+
+
+class RuleAlternatives(Sandbox):
+    def test_alternatives_must_include_the_actual_reported_word(self):
+        for app, flag, short, kind in [
+            ("agy", "--conversation", "--resume", "uuid"),
+            ("opencode", "--session", "-s", "id"),
+            ("claude", "--resume", "-r", "uuid"),
+            ("fx", "--resume", "-r", "under"),
+            ("pi", "--session", "--resume", "uuid"),
+            ("codex", "resume", "exec", "uuid"),
+        ]:
+            with self.subTest(app=app):
+                matcher = {"match": kind}
+                expected = [app, flag, matcher]
+                self.assertTrue(
+                    manage.accepts_command([app, [short, flag], matcher], expected)
+                )
+                self.assertFalse(
+                    manage.accepts_command([app, short, matcher], expected)
+                )
+                self.assertFalse(
+                    manage.accepts_command(
+                        [app, [short, flag], {"match": "any"}], expected
+                    )
+                )
+                self.assertFalse(manage.accepts_command([app, [short, flag]], expected))
+
+    def test_doctor_recognizes_external_rules_without_claiming_a_launcher(self):
+        os.environ.update(
+            PATH=f"{self.home}:/bin:/usr/bin",
+            REX_BLOCK="block:example",
+            OSC7577_TOKEN="fixture",
+        )
+        rules = []
+        for name, flags, kind in [
+            ("agy", ["--resume", "--conversation", "-r"], "uuid"),
+            ("opencode", ["--session", "-s"], "id"),
+            ("claude", ["--resume", "-r"], "uuid"),
+        ]:
+            (self.home / name).touch(mode=0o700)
+            rules.append({"rule": {"command": [name, flags, {"match": kind}]}})
+        rex = self.home / "rex"
+        rex.write_text(
+            "#!/bin/sh\necho '" + json.dumps({"resume_rules": rules}) + "'\n"
+        )
+        rex.chmod(0o700)
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(manage.doctor(), 0)
+        self.assertEqual(out.getvalue().count("compatible rule"), 3)
+        self.assertNotIn("launcher active", out.getvalue())
+        self.assertFalse(self.root.exists())
