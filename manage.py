@@ -53,7 +53,7 @@ def write(path, data, mode):
         Path(name).unlink(missing_ok=True)
 
 
-def apply(changes, dry):
+def apply(changes, dry, validate=None):
     old = {}
     for path, (data, mode) in changes.items():
         if path.is_symlink() or (path.exists() and not path.is_file()):
@@ -65,7 +65,8 @@ def apply(changes, dry):
             before,
             path.stat().st_mode & 0o777 if before is not None else mode,
         )
-        print(("Remove " if data is None else "Write ") + str(path))
+        if not validate:
+            print(("Remove " if data is None else "Write ") + str(path))
     if dry:
         return
     done = []
@@ -87,6 +88,8 @@ def apply(changes, dry):
                         made.append(directory)
                 write(path, data, mode)
             done.append(path)
+        if validate:
+            validate()
     except BaseException:
         for path in reversed(done):
             data, mode = old[path]
@@ -98,6 +101,7 @@ def apply(changes, dry):
             with suppress(OSError):
                 directory.rmdir()
         raise
+    return set(old)
 
 
 def update_section(path, orig, block, previous, remove):
@@ -152,7 +156,7 @@ def stored_mode(record):
     )
 
 
-def configure(remove, agents, dry, codex_mode=None):
+def configure(remove, agents, dry, codex_mode=None, *, update_only=False):
     root, login, config = paths()
     manifest = root / "install.json"
     if root.is_symlink() or (root / "bin").is_symlink() or manifest.is_symlink():
@@ -162,6 +166,8 @@ def configure(remove, agents, dry, codex_mode=None):
         for path in (login, config)
     ):
         raise ValueError("Shell, Rex and installation paths must be separate")
+    if update_only and not manifest.is_file():
+        raise ValueError("Installation manifest missing. No changes applied.")
     if manifest.exists():
         previous = json.loads(manifest.read_bytes())
         if previous["login"] != str(login) or previous["config"] != str(config):
@@ -275,6 +281,10 @@ def configure(remove, agents, dry, codex_mode=None):
         orig = path.read_bytes() if path.exists() else b""
         if not previous and not path.exists():
             created.append(str(path))
+        if update_only and b">>> rex-agent-resume" not in orig:
+            raise ValueError(
+                f"Missing managed section in {path}. Review before reinstalling."
+            )
         if not remove and b">>> rex-agent-resume" not in orig:
             if path == config:
                 for app in trust:
@@ -305,6 +315,13 @@ def configure(remove, agents, dry, codex_mode=None):
         None if remove else (json.dumps(record, indent=2) + "\n").encode(),
         0o600,
     )
+    if update_only:
+        for path in changes:
+            if not path.is_file():
+                raise ValueError(
+                    f"Missing installed file: {path}. Review before reinstalling."
+                )
+        return changes
     apply(changes, dry)
     if not dry:
         if remove:
@@ -314,6 +331,108 @@ def configure(remove, agents, dry, codex_mode=None):
         print(
             "Run rex config check, then rex config reload. Open a new Rex login shell."
         )
+
+
+def git(*args, data=None):
+    result = subprocess.run(
+        ["git", "-C", str(SOURCE), *args], input=data, stdout=subprocess.PIPE
+    )
+    if result.returncode:
+        raise ValueError(
+            f"git {args[0]} failed. Check the checkout and upstream branch."
+        )
+    return result.stdout.decode().strip()
+
+
+def lua_updates(directory):
+    changes = {}
+    for source, name in (
+        ("lua/agent_resume.lua", "agent_resume.lua"),
+        ("lua/dashboard.lua", "agent_resume_dashboard.lua"),
+    ):
+        target = directory / name
+        if target.is_symlink():
+            raise ValueError(f"Refusing to replace symlink: {target}")
+        if not target.exists():
+            continue
+        original = target.read_bytes()
+        latest = (SOURCE / source).read_bytes()
+        if original != latest:
+            # These copies predate the manifest. Only replace a byte-for-byte
+            # match for this exact file from the checkout's history.
+            blob = git("hash-object", "--stdin", data=original)
+            history = git("rev-list", "--objects", "HEAD", "--", source).splitlines()
+            if f"{blob} {source}" not in history:
+                raise ValueError(
+                    f"Unrecognized or edited Lua file: {target}. Compare with {source} before updating."
+                )
+        changes[target] = (latest, 0o600)
+    return changes
+
+
+def update(local):
+    if Path(git("rev-parse", "--show-toplevel")).resolve() != SOURCE:
+        raise ValueError("Run update from a standalone Git checkout.")
+    if git("status", "--porcelain", "--untracked-files=no"):
+        raise ValueError("Commit or stash tracked changes before updating.")
+    if not local:
+        before = git("rev-parse", "--short", "HEAD")
+        git("pull", "--ff-only", "--quiet")
+        after = git("rev-parse", "--short", "HEAD")
+        if before != after:
+            print(f"Updated checkout {before} → {after}", flush=True)
+            # Apply the newly checked-out installer, not the old one in memory.
+            os.execv(
+                sys.executable,
+                [sys.executable, "-I", str(SOURCE / "manage.py"), "update", "--local"],
+            )
+    print("Rex Agent Resume  ·  Update", git("rev-parse", "--short", "HEAD"))
+    root, login, config = paths()
+    lua = lua_updates(config.parent)
+    changes = {}
+    if (root / "install.json").exists():
+        changes = configure(False, None, False, update_only=True)
+    if not lua and not changes:
+        print("Checkout only. No managed files to refresh.")
+        return
+    needs_rex = bool(lua) or config in changes
+    changes.update(lua)
+
+    def validate():
+        if (
+            needs_rex
+            and subprocess.run(
+                ["rex", "config", "check"], stdout=subprocess.DEVNULL
+            ).returncode
+        ):
+            raise ValueError("Rex config check failed. Restoring installed files.")
+
+    changed = apply(changes, False, validate)
+    if any(root in p.parents for p in changed):
+        print("✓ Managed installation refreshed")
+    for path in lua:
+        if path in changed:
+            print(
+                "✓ Dashboard refreshed"
+                if path.name == "agent_resume_dashboard.lua"
+                else "✓ Command palette refreshed"
+            )
+    if config in changed or login in changed:
+        print("✓ Managed configuration refreshed")
+    if not changed:
+        print("Installed files are up to date.")
+    if needs_rex:
+        if subprocess.run(
+            ["rex", "config", "reload"], stdout=subprocess.DEVNULL
+        ).returncode:
+            raise ValueError(
+                "Files validated and saved. Reload failed. Run rex config reload from a Rex shell."
+            )
+        print("✓ Rex configuration reloaded")
+    if lua:
+        print("Reopen any running dashboards to see changes.")
+    if login in changes:
+        print("Start new agent sessions in a fresh login shell.")
 
 
 def rule_details():
@@ -677,6 +796,13 @@ def main():
                 nargs="+",
                 help="default: installed Codex and agy. fx and pi are checked without installing wrappers",
             )
+    sub.add_parser(
+        "update", help="fast-forward this checkout and refresh installed files"
+    ).add_argument(
+        "--local",
+        action="store_true",
+        help="refresh from the current checkout without pulling",
+    )
     sub.add_parser("doctor").add_argument(
         "-v",
         "--verbose",
@@ -687,6 +813,9 @@ def main():
         "block", nargs="?", default=os.getenv("REX_BLOCK")
     )
     args = parser.parse_args()
+    if args.action == "update":
+        update(args.local)
+        return 0
     if args.action == "status":
         return status(args.block)
     if args.action == "doctor":

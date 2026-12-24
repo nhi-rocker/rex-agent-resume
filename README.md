@@ -27,6 +27,6 @@ Codex, Claude Code, fx, and Pi can use native resume. Optional macOS launchers s
 - [Set up an agent](docs/agents.md) · Choose a launcher or check native support.
 - [Verify before restarting](docs/troubleshooting.md) · Check a specific conversation or troubleshoot a missing report.
 - [Lua tools](lua/README.md) · Inspect a pane, configure detection rules, or adapt the [event watcher](lua/watch.lua).
-- [Update or uninstall](docs/agents.md#update-or-uninstall) · Review what the installer changes and how to remove it.
+- [Update or uninstall](docs/agents.md#update-or-uninstall) · Run `./rex-agent-resume update` from your checkout to upgrade.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local tests and the manual release checklist. Licensed under [MIT](LICENSE).

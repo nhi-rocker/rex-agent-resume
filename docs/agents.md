@@ -141,7 +141,20 @@ The installer respects `ZDOTDIR`, `XDG_CONFIG_HOME`, and `REX_CONFIG`, and refus
 
 ## Update or uninstall
 
-To refresh the same agent selection after pulling updates, re-run `./rex-agent-resume install`. To change your agent selection or Codex mode, uninstall first.
+Run this on each machine where you use Rex, from a checkout you trust.
+
+```sh
+cd ~/rex-agent-resume
+./rex-agent-resume update
+```
+
+The updater runs `git pull --ff-only` on the current branch and uses the updated installer. It preserves your managed agents and Codex mode, refreshes existing Lua copies, and checks and reloads Rex when its configuration or Lua tools are installed. A dashboard-only checkout stays dashboard-only. Reopen running dashboards to load the updated script. Running agents are left alone.
+
+**First upgrade from v0.1.0:** Run `git pull --ff-only` once to get the new command, then `./rex-agent-resume update --local`. Use `--local` whenever you have already pulled or want to skip the network step.
+
+Commit or stash tracked edits before updating. The updater refuses modified launchers and unrecognized Lua copies. If you use a shallow clone, fetch the older history before retrying. A failed Rex configuration check rolls back installed files, leaving the checkout updated. If only the reload failed, run `rex config reload` in Rex.
+
+To change your agent selection or Codex mode, uninstall first.
 
 ```sh
 ./rex-agent-resume uninstall --dry-run

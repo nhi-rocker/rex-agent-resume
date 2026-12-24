@@ -21,7 +21,7 @@ To see the other terminals as well, run `rex do ./lua/dashboard.lua --all audit=
 
 ## Command palette
 
-**Updating an existing shortcut?** On the machine running the dashboard, copy the updated files below, reload Rex, then close and reopen the dashboard tab. Pulling the checkout alone does not update the installed copies.
+**Updating an existing shortcut?** Run [`./rex-agent-resume update`](../docs/agents.md#update-or-uninstall) from the checkout on the machine running Rex, then close and reopen the dashboard tab. For a manual update, copy both files below and reload Rex.
 
 Copy both files next to your Rex configuration. For a default installation, run this from the repo root.
 
