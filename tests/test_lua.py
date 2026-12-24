@@ -309,7 +309,7 @@ assert(scans==5 and #timers==0)
 
     def test_palette_reuses_dashboard_per_session_until_closed(self):
         self.check("""
-local run, window, focused
+local run, window, focused, visible
 local session, opened = 'first', 0
 local panes = {first={{label='Agent Resume Dashboard',block_id='unrelated',placement='placed'}},second={}}
 rex.action = function(action)
@@ -319,26 +319,41 @@ os = {getenv=function(key) if key=="REX_CONFIG" then return "/demo dir/init.lua"
 rex.layout.block = function(layout) return layout end
 rex.session.list_blocks = function() return {blocks=panes[session]} end
 rex.session.focus_block = function(args) focused=args.block_id; return {} end
+rex.session.view = function()
+  return {windows={{window_id="unrelated",focused_block_id="other"},
+                   {window_id="tab-"..session,focused_block_id=session}}}
+end
+rex.client.queue = function(action,args)
+  assert(action=="session.select" and args.session_id==session)
+  visible=args.window_id
+end
 rex.session.new_window = function(spec)
   window=spec
   opened=opened+1
   table.insert(panes[session],{block={label=spec.layout.label,block_id=session},placement="placed"})
-  return {}
+  return {window_id="tab-"..session}
 end
 require("agent_resume").setup()
-run()
+local function palette()
+  visible="unrelated"
+  run({origin="palette",session_id=session})
+  assert(visible=="tab-"..session)
+end
+palette()
 assert(window.window_label=="Agent Resume Dashboard")
 assert(window.layout.flavor=="com.superlogical.terminal.shell")
 local cmd=window.layout.options.command
 assert(#cmd==4 and cmd[1]=="rex" and cmd[2]=="do" and cmd[4]=="--all")
 assert(cmd[3]=="/demo dir/agent_resume_dashboard.lua")
 assert(opened==1 and not focused)
-run()
+palette()
 assert(opened==1 and focused=="first")
 session="second"
 run()
 assert(opened==2)
-run()
+panes.second[1].window_id="tab-second"
+rex.session.view=function() error("unexpected view lookup") end
+palette()
 assert(opened==2 and focused=="second")
 session="first"
 panes.first={}

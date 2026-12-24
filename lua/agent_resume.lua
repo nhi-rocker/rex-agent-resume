@@ -53,7 +53,26 @@ end
 -- The marker belongs to the pane, so renaming a tab or splitting it is safe.
 -- list_blocks and focus_block default to the session invoking the action.
 local dashboard_label = "agent_resume_dashboard"
-local function open_dashboard()
+-- Server focus and the tab shown by the invoking client can differ.
+-- Queue the client navigation so it runs after the palette dismisses.
+local function show_dashboard(ctx, window_id, block_id)
+  if not ctx or (ctx.origin ~= "palette" and ctx.origin ~= "key") then return end
+  if not window_id and block_id then
+    local view, err = rex.session.view{}
+    if not view then error(err or "Cannot locate the dashboard tab", 0) end
+    view = view.view or view
+    for _, window in ipairs(view.windows or {}) do
+      if window.focused_block_id == block_id then
+        window_id = window.window_id
+        break
+      end
+    end
+  end
+  if not window_id then error("Cannot identify the dashboard tab", 0) end
+  rex.client.queue("session.select", {session_id=ctx.session_id, window_id=window_id})
+end
+
+local function open_dashboard(ctx)
   local listing, err = rex.session.list_blocks{}
   if not listing then error(err or "Cannot list panes in this session", 0) end
   for _, item in ipairs(listing.blocks or listing) do
@@ -63,10 +82,11 @@ local function open_dashboard()
     if id and block.label == dashboard_label and placement == "placed" then
       local _, focus_err = rex.session.focus_block{ block_id = id }
       if focus_err then error(focus_err, 0) end
+      show_dashboard(ctx, item.window_id or block.window_id, id)
       return
     end
   end
-  local _, open_err = rex.session.new_window {
+  local created, open_err = rex.session.new_window {
     window_label = "Agent Resume Dashboard",
     layout = rex.layout.block {
       label = dashboard_label,
@@ -75,6 +95,7 @@ local function open_dashboard()
     },
   }
   if open_err then error(open_err, 0) end
+  show_dashboard(ctx, created.window_id)
 end
 
 function M.setup(options)
