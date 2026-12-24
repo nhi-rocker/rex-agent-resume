@@ -13,13 +13,15 @@ rex do ./lua/dashboard.lua demo=true
 rex do ./lua/dashboard.lua --all
 ```
 
-The first renders [sample data](../docs/dashboard.svg) and exits. The second checks the selected server and refreshes after process, resume, and layout events. In a new session, an empty or incomplete first scan triggers up to three retries over five seconds. After startup, only events trigger refreshes. Stop with Ctrl-C. The dashboard clears the current screen on refresh. It shows session labels and the last six characters of pane IDs, so review them before sharing screenshots.
+The first renders [sample data](../docs/dashboard.svg) and exits. The second checks the selected server and refreshes after process, resume, and layout events. In a new session, an empty or incomplete first scan triggers up to three retries over five seconds. After startup, only events trigger refreshes. Stop with Ctrl-C. The dashboard redraws in place. It shows session labels and the last six characters of pane IDs, so review them before sharing screenshots.
 
 Panes needing attention come first. Each agent’s fraction is **ready / recognized**. **Ready** means Rex selected a trusted report. **Unregistered** means the dashboard recognizes an agent without a resume record. It checks foreground processes, scripts, ancestor and child names, and program status. Read failures are counted separately. The dashboard redraws when the pane resizes. Below 40 columns, or when the full view is too tall, it groups panes by status and shows issues first. If the compact view still overflows, the footer counts hidden lines. Expand the pane or dismiss the keyboard to see more.
 
 To see the other terminals as well, run `rex do ./lua/dashboard.lua --all audit=true`. This lists shells and unidentified processes separately. The dashboard cannot identify every agent running through a shim or guarantee recovery. A conversation switch may leave an older report selected.
 
 ## Command palette
+
+**Updating an existing shortcut?** On the machine running the dashboard, copy the updated files below, reload Rex, then close and reopen the dashboard tab. Pulling the checkout alone does not update the installed copies.
 
 Copy both files next to your Rex configuration. For a default installation, run this from the repo root.
 

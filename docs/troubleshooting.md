@@ -52,5 +52,6 @@ Run `./rex-agent-resume doctor` from a Rex login shell to check installed launch
 
 - `./rex-agent-resume doctor --verbose` — shows resolved executable paths, script launcher warnings, and the full `rex config check` report.
 - `NO_COLOR=1` — keeps status checkmarks without ANSI colors. Piped or redirected output uses plain text automatically.
-- **Pre-install native detection:** Before anything is installed, `doctor` only checks native CLIs already visible on `PATH` (and skips `fx` unless `~/.fx` or an `fx --resume` rule already exists). For a read-only check of native agents, use `./rex-agent-resume install --agents codex fx pi` and omit any you don’t use.
+- **Compatible rules:** `doctor` recognizes existing rules that allow the expected command, including lists of flag alternatives. This checks the command pattern. Use `status` to verify a live report.
+- **Pre-install checks:** `doctor` looks for CLIs on `PATH` and skips `fx` unless `~/.fx` or an `fx --resume` rule already exists. For a read-only check of native agents, use `./rex-agent-resume install --agents codex fx pi` and omit any you don’t use.
 - **Exit status:** Exits nonzero if run outside a direct Rex pane, if the OSC 7577 token or required tools are missing, if an installed launcher or its underlying executable is unavailable, if a managed file is missing or locally modified, or if an expected rule is missing, unreadable, or customized beyond recognition.
