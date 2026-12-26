@@ -40,6 +40,7 @@ require("agent_resume").setup()
 Run `rex config check && rex config reload`. Open the command palette (⌘⇧P on macOS).
 
 - **Agent Resume Dashboard** opens a tab in your current session and focuses the running dashboard on subsequent invocations. If a restart left a shell in the old pane, the action leaves it alone and opens a fresh dashboard. Each session can have its own dashboard showing all sessions on the selected server. Install both files on the machine where the tab runs.
+- **Dashboard Restore** [turns automatic restore on or off](#restore-the-dashboard-after-a-restart) for this server.
 - **Check Agent Resume** reads only the focused pane.
 
 From another tab, target an agent pane by ID instead.
@@ -60,19 +61,19 @@ The action reads `program_resume_records`, which can include both program report
 
 ## Restore the dashboard after a restart
 
-First [install or update both command palette files](#command-palette). To reopen the dashboard in its original pane when the Rex server restarts, add `resume_dashboard = true` to your existing setup call in `init.lua`.
+After [installing or updating the command palette](#command-palette), press **⌘⇧P** on Mac and choose **Dashboard Restore → Enable**. Rex queues a config reload when the palette closes. Choose **Disable** in the same menu to turn it off without closing the dashboard.
 
-```lua
-require("agent_resume").setup { resume_dashboard = true }
+If you prefer the terminal or your client cannot reload the config, run this on the server host. Use `false` to turn it off.
+
+```sh
+rex do agent_resume_restore enabled=true && rex config reload
 ```
 
-Run `rex config check && rex config reload`. Look for `agent_resume_dashboard` in the resume rules. Rex can select a dashboard that is already running. An older dashboard may count itself as **Other** until you reopen it. If the pane is empty, open **Agent Resume Dashboard** once.
+Open **Agent Resume Dashboard** if it isn't already running. With the dashboard focused, run **Check Agent Resume** and look for **Selected by Rex: Agent Resume Dashboard**. Leave the dashboard open to have it return in its original pane. An older dashboard may count itself as **Other** until you reopen it.
 
-With the dashboard focused, run **Check Agent Resume**. Look for **Selected by Rex: Agent Resume Dashboard**.
+The preference lives in `agent_resume_dashboard.restore` beside the installed module. Enabling creates this file and disabling removes it. The menu never edits `init.lua`. An explicit `resume_dashboard = true` or `false` in your [setup call](#optional-rules) takes priority. Remove that option to use the menu.
 
 The rule uses [Rex command detection](https://www.superlogical.com/rex/docs/customize/resume-rules#detecting-programs) for exactly `rex do /absolute/path/to/agent_resume_dashboard.lua --all`. The path points to the installed script beside `agent_resume.lua`. The checkout command, other scripts and extra arguments do not match. No OSC 7577 report or launcher is needed.
-
-To turn off automatic restore, remove the option and reload the config. Closing a dashboard before a restart also keeps it closed.
 
 ## Watch changes without installing anything
 
@@ -98,7 +99,7 @@ The callback receives the affected pane as `ctx.block_id`. Keep commands and raw
 
 ## Optional rules
 
-The default setup changes **no trust rules**. To opt in, replace the setup line with one call containing only the options you need. Review existing rules first. Do not enable an option for a rule already managed by another tool, the CLI installer or your own configuration.
+On a fresh install, `setup()` changes **no trust rules**. To manage rules in Lua, replace the setup line with one call containing only the options you need. Review existing rules first. Do not enable an option for a rule already managed by another tool, the CLI installer or your own configuration.
 
 ```lua
 require("agent_resume").setup {
@@ -120,7 +121,7 @@ require("agent_resume").setup {
 
 ## Remove
 
-Remove the setup call, run `rex config check && rex config reload`, then remove both copied files if unused. The CLI uninstaller leaves these manual changes alone.
+Remove the setup call, run `rex config check && rex config reload`, then remove both copied files if unused. Remove `agent_resume_dashboard.restore` if present to clear the saved preference. The CLI uninstaller leaves these files alone.
 
 ## Verification
 

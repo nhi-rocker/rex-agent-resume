@@ -1,6 +1,8 @@
 -- Run inside Rex's config evaluator. Each case gets fresh module state and
 -- simulated terminal methods. No running Rex server is required.
+local real_io, real_os = io, os
 local function check(name, run)
+  io, os = real_io, real_os
   package.loaded.dashboard = nil
   package.loaded.watch = nil
   package.loaded.agent_resume = nil
@@ -405,5 +407,64 @@ check("dashboard fits phone widths without wrapping", function()
   end
   for _,w in ipairs({24,28,32,36,39,40,42,48,55,56,74,80}) do
     for _,h in ipairs({8,12,16,24,40}) do check_size(w,h) end
+  end
+end)
+
+check("dashboard restore menu saves an explicit choice and queues a reload", function()
+  local run, choice, value, queued, writes = nil, nil, nil, 0, 0
+  local palette = {origin="palette"}
+  rex.action = function(action)
+    if action.name=="agent_resume_restore" then run=action.run end
+  end
+  rex.ui.pick = function(menu)
+    assert(menu.title=="Dashboard Restore")
+    return choice
+  end
+  rex.client.queue = function(action)
+    assert(action=="client.config.reload")
+    queued=queued+1
+  end
+  io = {open=function(path,mode)
+    assert(path:match("/agent_resume_dashboard%.restore$") and mode=="rb")
+    if not value then return nil end
+    return {read=function() return value end,close=function() end}
+  end}
+  rex.exec = function(argv)
+    assert(argv[#argv-1]:match("/agent_resume_dashboard%.restore$"))
+    writes=writes+1
+    value=argv[#argv]
+    return {ok=true}
+  end
+  os = {remove=function(path)
+    assert(path:match("/agent_resume_dashboard%.restore$"))
+    value=nil
+    return true
+  end}
+  require("agent_resume").setup()
+  run(palette,{}) -- Cancel.
+  assert(queued==0 and writes==0 and not value)
+  choice="enable"
+  run(palette,{})
+  assert(queued==1 and writes==1 and value=="enabled\n")
+  run({origin="api"},{enabled=true})
+  assert(queued==1 and writes==1)
+  choice="disable"
+  run(palette,{})
+  assert(queued==2 and not value)
+  value="unrelated"
+  assert(not pcall(run,palette,{}) and value=="unrelated" and queued==2)
+end)
+
+check("an explicit dashboard restore option takes priority over menu changes", function()
+  local run
+  rex.action = function(action)
+    if action.name=="agent_resume_restore" then run=action.run end
+  end
+  for _,enabled in ipairs({true,false}) do
+    require("agent_resume").setup{resume_dashboard=enabled}
+    local result=run({origin="api"},{})
+    assert(result.pinned and result.enabled==enabled)
+    local ok,err=pcall(run,{origin="api"},{enabled=not enabled})
+    assert(not ok and tostring(err):find("init.lua",1,true))
   end
 end)

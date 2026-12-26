@@ -15,22 +15,38 @@ check() {
   rex config check "$config" --json > "$tmp/result" || { cat "$tmp/result"; exit 1; }
   jq -e '(.diagnostics | length)==0' "$tmp/result" >/dev/null || { jq .diagnostics "$tmp/result"; exit 1; }
 }
+check_default_rules() {
+  check
+  jq -S .resume_rules "$tmp/result" > "$tmp/after"
+  cmp "$tmp/before" "$tmp/after"
+}
+check_dashboard_rule() {
+  check
+  jq -e --arg script "$tmp/agent_resume_dashboard.lua" '
+    [.resume_rules[] | select(.name=="agent_resume_dashboard") | .rule] ==
+    [{command:["rex","do",$script,"--all"],detect:true}]
+  ' "$tmp/result" >/dev/null
+  jq -S '[.resume_rules[] | select(.name!="agent_resume_dashboard")]' "$tmp/result" > "$tmp/after"
+  cmp "$tmp/before" "$tmp/after"
+}
 : > "$config"
 check
 jq -S .resume_rules "$tmp/result" > "$tmp/before"
 print 'require("agent_resume").setup()' > "$config"
-check
-jq -S .resume_rules "$tmp/result" > "$tmp/after"
-cmp "$tmp/before" "$tmp/after"
-jq -e '([.actions[].name]|sort)==["agent_resume_dashboard","agent_resume_status"]' "$tmp/result" >/dev/null
+check_default_rules
+jq -e '([.actions[].name]|sort)==["agent_resume_dashboard","agent_resume_restore","agent_resume_status"]' "$tmp/result" >/dev/null
 print 'require("agent_resume").setup{resume_dashboard=true}' > "$config"
-check
-jq -e --arg script "$tmp/agent_resume_dashboard.lua" '
-  [.resume_rules[] | select(.name=="agent_resume_dashboard") | .rule] ==
-  [{command:["rex","do",$script,"--all"],detect:true}]
-' "$tmp/result" >/dev/null
-jq -S '[.resume_rules[] | select(.name!="agent_resume_dashboard")]' "$tmp/result" > "$tmp/after"
-cmp "$tmp/before" "$tmp/after"
+check_dashboard_rule
+preference="$tmp/agent_resume_dashboard.restore"
+print 'enabled' > "$preference"
+print 'require("agent_resume").setup()' > "$config"
+check_dashboard_rule
+print 'require("agent_resume").setup{resume_dashboard=false}' > "$config"
+check_default_rules
+print 'enabled\nextra' > "$preference"
+print 'require("agent_resume").setup()' > "$config"
+check_default_rules
+rm "$preference"
 print 'require("agent_resume").setup{detect_agy=true,detect_opencode=true,codex_no_daemon=true}' > "$config"
 check
 jq -e '

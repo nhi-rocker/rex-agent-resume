@@ -7,7 +7,7 @@ here=${0:A:h}
 rex_bin=$(whence -p rex)
 tmp=$(mktemp -d /private/tmp/rex-dashboard-XXXXXXXX)
 endpoint="unix://$tmp/test.sock"
-config="$tmp/.config/rex"
+config="$tmp/config with spaces"
 server=
 
 our_server() {
@@ -32,12 +32,13 @@ mkdir -p "$config"
 cp "$here/../lua/agent_resume.lua" "$config/agent_resume.lua"
 cp "$here/../lua/dashboard.lua" "$config/agent_resume_dashboard.lua"
 print 'require("agent_resume").setup()' > "$config/init.lua"
+cp "$config/init.lua" init.original
 
 # The action itself launches "rex do" through the login shell. Keep its
 # executable, config and server private across restarts.
 ln -s "$rex_bin" "$tmp/rex"
 print 'export HOME="$ZDOTDIR" PATH="$ZDOTDIR:/usr/bin:/bin:/usr/sbin"
-export REX_CONFIG="$HOME/.config/rex/init.lua" REX_SERVER="unix://$HOME/test.sock"' > .zshenv
+export REX_CONFIG="$HOME/config with spaces/init.lua" REX_SERVER="unix://$HOME/test.sock"' > .zshenv
 cp .zshenv .zlogin
 private=(/usr/bin/env -i HOME="$tmp" ZDOTDIR="$tmp" USER="$USER" TMPDIR="$tmp"
          SHELL=/bin/zsh TERM=xterm-256color PATH="$tmp:/usr/bin:/bin:/usr/sbin"
@@ -83,6 +84,14 @@ dashboard_selected() {
   cli do agent_resume_status -s "$session" -b "$dashboard" --json |
     jq -e '.state == "selected" and .title == "Selected by Rex: Agent Resume Dashboard"' >/dev/null
 }
+unselected() {
+  cli block call -s "$session" -b "$1" program_resume_records |
+    jq -e 'all(.records[]?; .trusted != true and .chosen != true)' >/dev/null
+}
+restore_setting() {
+  cli do agent_resume_restore -s "$session" --json |
+    jq -e --argjson wanted "$1" '.enabled == $wanted' >/dev/null
+}
 foreground_is() {
   cli block call -s "$session" -b "$1" process |
     jq -e --arg name "$2" '.foreground.name == $name' >/dev/null
@@ -103,10 +112,14 @@ foreground_is "$anchor" zsh
 print "PASS: palette left the stale shell alone and opened a live dashboard in $dashboard"
 
 # Enable restore while the existing dashboard is running.
-print 'require("agent_resume").setup{resume_dashboard=true}' > "$config/init.lua"
+unselected "$dashboard"
+restore_setting false
+cli do agent_resume_restore -s "$session" enabled=true >/dev/null
 cli config reload >/dev/null
+restore_setting true
 wait_for dashboard_selected
-print 'PASS: Rex selected the running dashboard after config reload'
+cmp init.original "$config/init.lua"
+print 'PASS: opt-in selected the running dashboard without changing init.lua'
 stop
 # Rex 1.0.1 saves timestamps in whole seconds. If the relaunch is detected
 # in that same second it can look like the previous attempt (already_tried).
@@ -131,8 +144,7 @@ wait_for foreground_is "$other" rex
 wait_for foreground_is "$audit" rex
 wait_for live_frame 4
 for id in "$other" "$audit"; do
-  cli block call -s "$session" -b "$id" program_resume_records |
-    jq -e 'all(.records[]?; .trusted != true and .chosen != true)' >/dev/null
+  unselected "$id"
 done
 print "PASS: dashboard refreshed in the same pane after restart ($dashboard)"
 
@@ -148,3 +160,12 @@ wait_for live_frame 5
 foreground_is "$other" zsh
 foreground_is "$audit" zsh
 print 'PASS: only the exact dashboard command survived a second restart'
+
+cli do agent_resume_restore -s "$session" enabled=false >/dev/null
+cli config reload >/dev/null
+restore_setting false
+[[ ! -e "$config/agent_resume_dashboard.restore" ]]
+wait_for unselected "$dashboard"
+foreground_is "$dashboard" rex
+cmp init.original "$config/init.lua"
+print 'PASS: opt-out cleared the running dashboard selection without changing init.lua'

@@ -47,10 +47,85 @@ end
 
 -- Resolve the installed script beside this module, even with a custom
 -- config file. Never trust a script relative to a pane's working directory.
+local dir = debug.getinfo(1, "S").source:match("^@?(/.*)/[^/]+$")
 local function dashboard_command()
-  local dir = debug.getinfo(1, "S").source:match("^@?(/.*)/[^/]+$")
   assert(dir, "Load agent_resume from an absolute module path")
   return { "rex", "do", dir .. "/agent_resume_dashboard.lua", "--all" }
+end
+
+-- The preference is data only. Never edit init.lua or load a saved command.
+local preference = dir and dir .. "/agent_resume_dashboard.restore"
+local marker = "enabled\n"
+local function saved_restore()
+  if not preference then return false end
+  local file = io.open(preference, "rb")
+  if not file then return false end
+  local value = file:read(#marker + 1)
+  file:close()
+  if value == marker then return true end
+  return nil -- Leave unexpected files alone.
+end
+
+local function save_restore(enabled)
+  assert(preference, "Load agent_resume from an absolute module path")
+  local saved = saved_restore()
+  if saved == nil then error("Unrecognized agent_resume_dashboard.restore file", 0) end
+  if saved == enabled then return false end
+  if enabled then
+    -- Rex Lua lacks exclusive file creation. Pass the path as a single
+    -- argument and use noclobber to avoid overwriting an existing file.
+    local result = rex.exec({"/bin/sh", "-c", [[
+      umask 077
+      set -C
+      [ ! -e "$1" ] && [ ! -L "$1" ] && printf '%s' "$2" > "$1"
+    ]], "dashboard-restore", preference, marker}, {timeout=3})
+    if not result or not result.ok then error("Could not save dashboard restore preference", 0) end
+  elseif not os.remove(preference) then
+    error("Could not remove dashboard restore preference", 0)
+  end
+  return true
+end
+
+local function restore_settings(ctx, args, enabled, pinned)
+  local interactive = ctx.origin == "palette" or ctx.origin == "key"
+  local wanted = args and args.enabled
+  if wanted ~= nil and type(wanted) ~= "boolean" then error("Use enabled=true or enabled=false", 0) end
+  if pinned then
+    if wanted ~= nil and wanted ~= enabled then
+      error("Change resume_dashboard in init.lua or remove it to use this setting", 0)
+    end
+    if interactive then
+      rex.ui.pick {
+        title = "Dashboard Restore",
+        items = {{id="close", title=enabled and "Enabled in init.lua" or "Disabled in init.lua",
+                  subtitle="Remove resume_dashboard in init.lua to control it here."}},
+      }
+    end
+    return {enabled=enabled, pinned=true}
+  end
+  if wanted == nil then
+    if not interactive then return {enabled=enabled} end
+    local choice = rex.ui.pick {
+      title = "Dashboard Restore",
+      items = {
+        {id="enable", title="Enable", detail=enabled and "Current" or nil,
+         subtitle="Let Rex reopen the dashboard in its original pane after a restart."},
+        {id="disable", title="Disable", detail=not enabled and "Current" or nil,
+         subtitle="Leave the current dashboard running and stop restoring it."},
+      },
+    }
+    if choice ~= "enable" and choice ~= "disable" then return end
+    wanted = choice == "enable"
+  end
+  if not save_restore(wanted) and wanted == enabled then return {enabled=enabled} end
+  if interactive then
+    -- Rex forbids reloading the config while its action is running.
+    -- Queued client actions run only after the palette closes.
+    local ok, _, err = pcall(rex.client.queue, "client.config.reload", {})
+    if not ok or err then error("Preference saved. Run rex config reload to apply it.", 0) end
+  else
+    return {saved=wanted, next_step="rex config reload"}
+  end
 end
 
 -- Rex keeps the label even when a restart leaves a plain shell here.
@@ -121,7 +196,8 @@ end
 
 function M.setup(options)
   options = options or {}
-  local resume_dashboard = options.resume_dashboard == true
+  local pinned = options.resume_dashboard ~= nil
+  local resume_dashboard = options.resume_dashboard == true or (not pinned and saved_restore() == true)
   if resume_dashboard then
     rex.set("resume.trust." .. dashboard_label, { command = dashboard_command(), detect = true })
   end
@@ -145,6 +221,14 @@ function M.setup(options)
     category = "Agent Resume",
     description = "Focus this session's dashboard or open it in a new tab",
     run = function(ctx) return open_dashboard(ctx, resume_dashboard) end,
+  }
+  rex.action {
+    name = "agent_resume_restore",
+    title = "Dashboard Restore",
+    category = "Agent Resume",
+    description = "Choose whether Rex reopens the Agent Resume Dashboard after a restart",
+    args = { enabled = "boolean?" },
+    run = function(ctx, args) return restore_settings(ctx, args, resume_dashboard, pinned) end,
   }
   rex.action {
     name = "agent_resume_status",
