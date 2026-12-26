@@ -27,7 +27,7 @@ rex do ./lua/dashboard.lua --all
 
 The dashboard is read-only. **Ready** means Rex selected a trusted resume record. It doesn’t guarantee a successful restart. Panes that need attention appear first, with a suggested next step for each issue. Press **Ctrl-C** to exit.
 
-The [command palette shortcut](lua/README.md#command-palette) opens one dashboard per session. To [reopen it in the same pane after a restart](lua/README.md#restore-the-dashboard-after-a-restart), choose **Dashboard Restore → Enable** in the palette.
+Search for **Agent Resume** in the [command palette](lua/README.md#command-palette) to find all three shortcuts. To [keep the dashboard in the same pane across restarts](lua/README.md#restore-the-dashboard-after-a-restart), choose **Agent Resume · Reopen dashboard on restart → Enable**.
 
 ## Native CLI
 

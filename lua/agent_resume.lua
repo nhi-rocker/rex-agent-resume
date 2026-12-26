@@ -2,6 +2,10 @@
 local M = {}
 local terminal = "com.superlogical.terminal"
 local agents = { codex=true, agy=true, opencode=true, pi=true, fx=true, claude=true }
+local category = "Agent Resume"
+local prefix = category .. " · "
+local restore_title = prefix .. "Reopen dashboard on restart"
+local status_title = prefix .. "Check current pane"
 -- The marker belongs to the pane, so renaming a tab or splitting it is safe.
 local dashboard_label = "agent_resume_dashboard"
 local dashboard_title = "Agent Resume Dashboard"
@@ -38,7 +42,7 @@ local function status(ctx)
   local summary = summarize(ok and result)
   if ctx.origin == "palette" or ctx.origin == "key" then
     rex.ui.pick {
-      title = "Agent Resume",
+      title = status_title,
       items = {{ id="close", title=summary.title, detail="Dismiss" }},
     }
   end
@@ -96,7 +100,7 @@ local function restore_settings(ctx, args, enabled, pinned)
     end
     if interactive then
       rex.ui.pick {
-        title = "Dashboard Restore",
+        title = restore_title,
         items = {{id="close", title=enabled and "Enabled in init.lua" or "Disabled in init.lua",
                   subtitle="Remove resume_dashboard in init.lua to control it here."}},
       }
@@ -106,7 +110,7 @@ local function restore_settings(ctx, args, enabled, pinned)
   if wanted == nil then
     if not interactive then return {enabled=enabled} end
     local choice = rex.ui.pick {
-      title = "Dashboard Restore",
+      title = restore_title,
       items = {
         {id="enable", title="Enable", detail=enabled and "Current" or nil,
          subtitle="Let Rex reopen the dashboard in its original pane after a restart."},
@@ -217,23 +221,25 @@ function M.setup(options)
   end
   rex.action {
     name = dashboard_label,
-    title = dashboard_title,
-    category = "Agent Resume",
+    title = prefix .. "Open dashboard",
+    category = category,
     description = "Focus this session's dashboard or open it in a new tab",
     run = function(ctx) return open_dashboard(ctx, resume_dashboard) end,
   }
   rex.action {
     name = "agent_resume_restore",
-    title = "Dashboard Restore",
-    category = "Agent Resume",
-    description = "Choose whether Rex reopens the Agent Resume Dashboard after a restart",
+    title = restore_title,
+    category = category,
+    description = "Choose whether to restore the dashboard in its original pane when the Rex server restarts",
+    keywords = "dashboard restore automatic",
     args = { enabled = "boolean?" },
     run = function(ctx, args) return restore_settings(ctx, args, resume_dashboard, pinned) end,
   }
   rex.action {
     name = "agent_resume_status",
-    title = "Check Agent Resume",
-    category = "Agent Resume",
+    title = status_title,
+    category = category,
+    keywords = "check agent resume",
     description = "Check the current pane's program resume report without showing arguments",
     run = status,
   }

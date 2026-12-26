@@ -37,11 +37,11 @@ If you already have the setup line, skip this step. Otherwise add it to `~/.conf
 require("agent_resume").setup()
 ```
 
-Run `rex config check && rex config reload`. Open the command palette (⌘⇧P on macOS).
+Run `rex config check && rex config reload`. Open the command palette (⌘⇧P on macOS) and search for **Agent Resume**.
 
-- **Agent Resume Dashboard** opens a tab in your current session and focuses the running dashboard on subsequent invocations. If a restart left a shell in the old pane, the action leaves it alone and opens a fresh dashboard. Each session can have its own dashboard showing all sessions on the selected server. Install both files on the machine where the tab runs.
-- **Dashboard Restore** [turns automatic restore on or off](#restore-the-dashboard-after-a-restart) for this server.
-- **Check Agent Resume** reads only the focused pane.
+- **Agent Resume · Open dashboard** opens a tab in your current session or focuses its running dashboard. If a restart left a shell in the old pane, the action leaves it alone and opens a fresh dashboard. Each session can have its own dashboard showing all sessions on the selected server. Install both files on the machine where the tab runs.
+- **Agent Resume · Reopen dashboard on restart** [turns automatic restore on or off](#restore-the-dashboard-after-a-restart) for this server.
+- **Agent Resume · Check current pane** reads the focused pane’s resume records.
 
 From another tab, target an agent pane by ID instead.
 
@@ -61,7 +61,7 @@ The action reads `program_resume_records`, which can include both program report
 
 ## Restore the dashboard after a restart
 
-After [installing or updating the command palette](#command-palette), press **⌘⇧P** on Mac and choose **Dashboard Restore → Enable**. Rex queues a config reload when the palette closes. Choose **Disable** in the same menu to turn it off without closing the dashboard.
+After [installing or updating the command palette](#command-palette), press **⌘⇧P** on Mac and choose **Agent Resume · Reopen dashboard on restart → Enable**. Rex queues a config reload when the palette closes. Choose **Disable** in the same menu to turn it off without closing the dashboard.
 
 If you prefer the terminal or your client cannot reload the config, run this on the server host. Use `false` to turn it off.
 
@@ -69,7 +69,7 @@ If you prefer the terminal or your client cannot reload the config, run this on 
 rex do agent_resume_restore enabled=true && rex config reload
 ```
 
-Open **Agent Resume Dashboard** if it isn't already running. With the dashboard focused, run **Check Agent Resume** and look for **Selected by Rex: Agent Resume Dashboard**. Leave the dashboard open to have it return in its original pane. An older dashboard may count itself as **Other** until you reopen it.
+Choose **Agent Resume · Open dashboard**, then **Agent Resume · Check current pane**. Look for **Selected by Rex: Agent Resume Dashboard**. Leave the dashboard open to have it return in its original pane. An older dashboard may count itself as **Other** until you reopen it.
 
 The preference lives in `agent_resume_dashboard.restore` beside the installed module. Enabling creates this file and disabling removes it. The menu never edits `init.lua`. An explicit `resume_dashboard = true` or `false` in your [setup call](#optional-rules) takes priority. Remove that option to use the menu.
 

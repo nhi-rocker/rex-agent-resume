@@ -34,7 +34,14 @@ check
 jq -S .resume_rules "$tmp/result" > "$tmp/before"
 print 'require("agent_resume").setup()' > "$config"
 check_default_rules
-jq -e '([.actions[].name]|sort)==["agent_resume_dashboard","agent_resume_restore","agent_resume_status"]' "$tmp/result" >/dev/null
+jq -e '
+  (.actions | length) == 3 and all(.actions[]; .category=="Agent Resume") and
+  (.actions | map({key:.name, value:.title}) | from_entries) == {
+    agent_resume_dashboard: "Agent Resume · Open dashboard",
+    agent_resume_restore: "Agent Resume · Reopen dashboard on restart",
+    agent_resume_status: "Agent Resume · Check current pane"
+  }
+' "$tmp/result" >/dev/null
 print 'require("agent_resume").setup{resume_dashboard=true}' > "$config"
 check_dashboard_rule
 preference="$tmp/agent_resume_dashboard.restore"

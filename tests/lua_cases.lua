@@ -18,7 +18,10 @@ check("status action with simulated terminal and palette", function()
     if not result then error("private error") end
     return result
   end
-  rex.ui.pick = function(menu) shown = menu.items[1].title end
+  rex.ui.pick = function(menu)
+    assert(menu.title=="Agent Resume · Check current pane")
+    shown = menu.items[1].title
+  end
   require("agent_resume").setup()
   local function state() return run({origin="cli"}).state end
   assert(state() == "unavailable")
@@ -295,7 +298,7 @@ check("palette reuses dashboard per session until closed", function()
   local session, opened = 'first', 0
   local panes = {first={{label='Agent Resume Dashboard',block_id='unrelated',placement='placed'}},second={}}
   rex.action = function(action)
-    if action.title=="Agent Resume Dashboard" then run=action.run end
+    if action.name=="agent_resume_dashboard" then run=action.run end
   end
   rex.block.call = function(creator,method,args)
     assert(creator=="com.superlogical.terminal" and method=="process" and args.block_id==session)
@@ -417,7 +420,7 @@ check("dashboard restore menu saves an explicit choice and queues a reload", fun
     if action.name=="agent_resume_restore" then run=action.run end
   end
   rex.ui.pick = function(menu)
-    assert(menu.title=="Dashboard Restore")
+    assert(menu.title=="Agent Resume · Reopen dashboard on restart")
     return choice
   end
   rex.client.queue = function(action)
