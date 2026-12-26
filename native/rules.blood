@@ -69,7 +69,11 @@ fn status(block: str) needs { std.sys.Stdio, std.sys.Process } fails { Problem }
         let record = item(records,i)
         if flag(record,"chosen") && flag(record,"trusted") {
             let program = text(field(record,"program"))
-            let name = if has(["agy","opencode","pi","fx","claude","codex"],program) { program.clone() } else { "other program" }
+            let name = if program=="rex" && text(field(record,"rule"))=="agent_resume_dashboard" {
+                "Agent Resume Dashboard"
+            } else if has(["agy","opencode","pi","fx","claude","codex"],program) {
+                program.clone()
+            } else { "other program" }
             print_line("Selected by Rex: $name")
             return
         }

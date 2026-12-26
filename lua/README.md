@@ -39,7 +39,7 @@ require("agent_resume").setup()
 
 Run `rex config check && rex config reload`. Open the command palette (⌘⇧P on macOS).
 
-- **Agent Resume Dashboard** opens a tab in your current session and focuses that pane on subsequent invocations. Close the pane to start fresh. Each session can have its own dashboard showing all sessions on the selected server. Tabs launched manually or with older versions are left alone. Install both files on the machine where the tab runs.
+- **Agent Resume Dashboard** opens a tab in your current session and focuses the running dashboard on subsequent invocations. If a restart left a shell in the old pane, the action leaves it alone and opens a fresh dashboard. Each session can have its own dashboard showing all sessions on the selected server. Install both files on the machine where the tab runs.
 - **Check Agent Resume** reads only the focused pane.
 
 From another tab, target an agent pane by ID instead.
@@ -50,13 +50,29 @@ rex do -b 'block:REPLACE_ME' agent_resume_status --json
 
 | State | Meaning |
 | --- | --- |
-| `selected` | Rex selected a trusted program report. |
-| `pending` | A trusted report exists, but none is selected. |
-| `untrusted` | Reports exist but none is trusted. Review `rex config check`. |
-| `empty` | No program report. Save a conversation first. |
+| `selected` | Rex selected a trusted resume record. |
+| `pending` | A trusted record exists, but none is selected. |
+| `untrusted` | Records exist but none is trusted. Review `rex config check`. |
+| `empty` | No resume record. For an agent, save a conversation first. |
 | `unavailable` | The focused block or server could not supply records. |
 
-The action reads `program_resume_records` and returns only a state, a display title and, when selected, a known program name. It never displays the command, conversation ID, or working directory. This checks **program reports**. An empty result does not rule out command-line detection.
+The action reads `program_resume_records`, which can include both program reports and detected commands. It returns only a state, a display title and, when selected, a known program name. It never displays the command, conversation ID, or working directory.
+
+## Restore the dashboard after a restart
+
+First [install or update both command palette files](#command-palette). To reopen the dashboard in its original pane when the Rex server restarts, add `resume_dashboard = true` to your existing setup call in `init.lua`.
+
+```lua
+require("agent_resume").setup { resume_dashboard = true }
+```
+
+Run `rex config check && rex config reload`. Look for `agent_resume_dashboard` in the resume rules. Rex can select a dashboard that is already running. An older dashboard may count itself as **Other** until you reopen it. If the pane is empty, open **Agent Resume Dashboard** once.
+
+With the dashboard focused, run **Check Agent Resume**. Look for **Selected by Rex: Agent Resume Dashboard**.
+
+The rule uses [Rex command detection](https://www.superlogical.com/rex/docs/customize/resume-rules#detecting-programs) for exactly `rex do /absolute/path/to/agent_resume_dashboard.lua --all`. The path points to the installed script beside `agent_resume.lua`. The checkout command, other scripts and extra arguments do not match. No OSC 7577 report or launcher is needed.
+
+To turn off automatic restore, remove the option and reload the config. Closing a dashboard before a restart also keeps it closed.
 
 ## Watch changes without installing anything
 
@@ -86,6 +102,7 @@ The default setup changes **no trust rules**. To opt in, replace the setup line 
 
 ```lua
 require("agent_resume").setup {
+  resume_dashboard = true,
   detect_agy = true,
   detect_opencode = true,
   codex_no_daemon = true,
@@ -94,6 +111,7 @@ require("agent_resume").setup {
 
 | Option | What Rex can restore |
 | --- | --- |
+| `resume_dashboard` | The running [command palette dashboard](#restore-the-dashboard-after-a-restart) in the same pane. |
 | `detect_agy` | Defines an agy rule for `agy --conversation <uuid>`. |
 | `detect_opencode` | Enables detection on Rex’s built-in `opencode --session <id>` rule. |
 | `codex_no_daemon` | Allows native Codex reports to retain `--no-daemon`. Launch with `codex --no-daemon` yourself. |
@@ -106,4 +124,4 @@ Remove the setup call, run `rex config check && rex config reload`, then remove 
 
 ## Verification
 
-On Rex 1.0.1, the live dashboard identified unregistered agents, the palette distinguished a selected report from an empty shell, and the watcher observed Pi reporting and clearing its record. Automated tests exercise simulated callbacks. Restart behavior needs separate verification. The [Lua API](https://www.superlogical.com/rex/docs/reference/lua) documents reading program reports. Writing terminal input sends keystrokes to the running application and cannot register a report for that process.
+On Rex 1.0.1, the live dashboard identified unregistered agents, the palette distinguished a selected report from an empty shell, and the watcher observed Pi reporting and clearing its record. [The dashboard restart test](../benchmarks/README.md#isolated-restart-test) checks that the original pane redraws after a private Rex server restarts. The [Lua API](https://www.superlogical.com/rex/docs/reference/lua) documents reading program reports. Writing terminal input sends keystrokes to the running application and cannot register a report for that process.

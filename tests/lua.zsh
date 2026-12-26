@@ -6,7 +6,8 @@ if ! command -v rex >/dev/null; then
   print 'SKIP: install Rex CLI to run Lua tests'
   exit 0
 fi
-tmp=$(mktemp -d)
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/rex lua.XXXXXXXX")
+tmp=${tmp:A}
 trap 'rm -rf -- "$tmp"' EXIT
 cp lua/*.lua "$tmp/"
 config="$tmp/init.lua"
@@ -22,6 +23,14 @@ check
 jq -S .resume_rules "$tmp/result" > "$tmp/after"
 cmp "$tmp/before" "$tmp/after"
 jq -e '([.actions[].name]|sort)==["agent_resume_dashboard","agent_resume_status"]' "$tmp/result" >/dev/null
+print 'require("agent_resume").setup{resume_dashboard=true}' > "$config"
+check
+jq -e --arg script "$tmp/agent_resume_dashboard.lua" '
+  [.resume_rules[] | select(.name=="agent_resume_dashboard") | .rule] ==
+  [{command:["rex","do",$script,"--all"],detect:true}]
+' "$tmp/result" >/dev/null
+jq -S '[.resume_rules[] | select(.name!="agent_resume_dashboard")]' "$tmp/result" > "$tmp/after"
+cmp "$tmp/before" "$tmp/after"
 print 'require("agent_resume").setup{detect_agy=true,detect_opencode=true,codex_no_daemon=true}' > "$config"
 check
 jq -e '

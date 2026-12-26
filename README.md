@@ -10,8 +10,9 @@ Paste this prompt into your coding agent.
 
 ```text
 Set up https://github.com/nhi-rocker/rex-agent-resume in Rex.
-Add the dashboard to my command palette and check which of my agents
-already support resume. Ask before installing optional launchers.
+Add the dashboard to my command palette and check which agents already
+support resume. Ask before enabling automatic dashboard restore or
+installing optional launchers.
 ```
 
 ## Try the live dashboard
@@ -26,7 +27,7 @@ rex do ./lua/dashboard.lua --all
 
 The dashboard is read-only. **Ready** means Rex selected a trusted resume record. It doesn’t guarantee a successful restart. Panes that need attention appear first, with a suggested next step for each issue. Press **Ctrl-C** to exit.
 
-Prefer the command palette? [Set up **Agent Resume Dashboard**](lua/README.md#command-palette) to open it once per session and jump back to it anytime.
+The [command palette shortcut](lua/README.md#command-palette) opens one dashboard per session. You can also [opt in to reopening it in the same pane after a restart](lua/README.md#restore-the-dashboard-after-a-restart).
 
 ## Native CLI
 

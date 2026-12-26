@@ -42,6 +42,8 @@ Run `./tests/run.zsh` from the repository root to exercise the launchers in real
 
 ### Isolated restart test
 
+For the Lua dashboard, run `./benchmarks/verify_dashboard_restart.zsh` on macOS with Rex and jq installed. It enables restore on a running dashboard and checks that the same pane responds to new activity after a private server restart. A second restart checks that a different script and an extra argument are both excluded. No native build is needed.
+
 Run `./benchmarks/verify_restart.zsh` from the repository root in a regular terminal after building. It uses a private Rex socket, state directory, home and compiled agy stand-in. It stops only the server it starts, then verifies the restored pane ID and arguments.
 
 ### Optional live test

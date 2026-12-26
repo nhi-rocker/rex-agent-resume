@@ -2,6 +2,9 @@
 local M = {}
 local terminal = "com.superlogical.terminal"
 local agents = { codex=true, agy=true, opencode=true, pi=true, fx=true, claude=true }
+-- The marker belongs to the pane, so renaming a tab or splitting it is safe.
+local dashboard_label = "agent_resume_dashboard"
+local dashboard_title = "Agent Resume Dashboard"
 
 -- Only return a known program name and state. Reports may contain private argv.
 local function summarize(result)
@@ -12,6 +15,9 @@ local function summarize(result)
   for _, record in ipairs(result.records) do
     if record.trusted and record.chosen then
       local name = type(record.program) == "string" and record.program:match("([^/]+)$")
+      if name == "rex" and record.rule == dashboard_label then
+        return { state="selected", program="rex", title="Selected by Rex: " .. dashboard_title }
+      end
       name = agents[name] and name or "other program"
       return { state="selected", program=name, title="Selected by Rex: " .. name }
     end
@@ -39,20 +45,34 @@ local function status(ctx)
   return summary
 end
 
-local function dashboard_path()
-  local config = os.getenv("REX_CONFIG")
-  local dir = config and config:match("^(.*)/[^/]+$")
-  if not dir then
-    local root = os.getenv("XDG_CONFIG_HOME")
-    if not root or root == "" then root = os.getenv("HOME") .. "/.config" end
-    dir = root .. "/rex"
-  end
-  return dir .. "/agent_resume_dashboard.lua"
+-- Resolve the installed script beside this module, even with a custom
+-- config file. Never trust a script relative to a pane's working directory.
+local function dashboard_command()
+  local dir = debug.getinfo(1, "S").source:match("^@?(/.*)/[^/]+$")
+  assert(dir, "Load agent_resume from an absolute module path")
+  return { "rex", "do", dir .. "/agent_resume_dashboard.lua", "--all" }
 end
 
--- The marker belongs to the pane, so renaming a tab or splitting it is safe.
--- list_blocks and focus_block default to the session invoking the action.
-local dashboard_label = "agent_resume_dashboard"
+-- Rex keeps the label even when a restart leaves a plain shell here.
+-- A resumed dashboard may run under a shell instead of as the direct child.
+local function dashboard_running(id, resume_dashboard)
+  local process, err = rex.block.call(terminal, "process", { block_id = id })
+  if not process then error(err or "Cannot inspect the dashboard pane", 0) end
+  local current = process.foreground or process.child
+  if not current or current.name ~= "rex" then return false end
+  if not resume_dashboard then return true end
+
+  -- A reused shell could be running a different "rex do" script.
+  local report, read_err = rex.block.call(terminal, "program_resume_records", { block_id = id })
+  if not report then error(read_err or "Cannot inspect the dashboard record", 0) end
+  for _, record in ipairs(report.records or {}) do
+    if record.trusted and record.chosen and record.rule == dashboard_label and record.program == "rex" then
+      return true
+    end
+  end
+  return false
+end
+
 -- Server focus and the tab shown by the invoking client can differ.
 -- Queue the client navigation so it runs after the palette dismisses.
 local function show_dashboard(ctx, window_id, block_id)
@@ -72,14 +92,15 @@ local function show_dashboard(ctx, window_id, block_id)
   rex.client.queue("session.select", {session_id=ctx.session_id, window_id=window_id})
 end
 
-local function open_dashboard(ctx)
+local function open_dashboard(ctx, resume_dashboard)
   local listing, err = rex.session.list_blocks{}
   if not listing then error(err or "Cannot list panes in this session", 0) end
   for _, item in ipairs(listing.blocks or listing) do
     local block = item.block or item
     local id = block.block_id or block.id
     local placement = item.placement or block.placement
-    if id and block.label == dashboard_label and placement == "placed" then
+    if id and block.label == dashboard_label and placement == "placed"
+        and dashboard_running(id, resume_dashboard) then
       local _, focus_err = rex.session.focus_block{ block_id = id }
       if focus_err then error(focus_err, 0) end
       show_dashboard(ctx, item.window_id or block.window_id, id)
@@ -87,11 +108,11 @@ local function open_dashboard(ctx)
     end
   end
   local created, open_err = rex.session.new_window {
-    window_label = "Agent Resume Dashboard",
+    window_label = dashboard_title,
     layout = rex.layout.block {
       label = dashboard_label,
       flavor = "com.superlogical.terminal.shell",
-      options = { command = {"rex", "do", dashboard_path(), "--all"} },
+      options = { command = dashboard_command() },
     },
   }
   if open_err then error(open_err, 0) end
@@ -100,6 +121,10 @@ end
 
 function M.setup(options)
   options = options or {}
+  local resume_dashboard = options.resume_dashboard == true
+  if resume_dashboard then
+    rex.set("resume.trust." .. dashboard_label, { command = dashboard_command(), detect = true })
+  end
   -- Never infer an ID from the working directory. Detection can only
   -- reproduce an ID that is already part of the foreground command.
   if options.detect_agy == true then
@@ -115,11 +140,11 @@ function M.setup(options)
     rex.set("resume.trust.codex.flags.--no-daemon", "keep")
   end
   rex.action {
-    name = "agent_resume_dashboard",
-    title = "Agent Resume Dashboard",
+    name = dashboard_label,
+    title = dashboard_title,
     category = "Agent Resume",
     description = "Focus this session's dashboard or open it in a new tab",
-    run = open_dashboard,
+    run = function(ctx) return open_dashboard(ctx, resume_dashboard) end,
   }
   rex.action {
     name = "agent_resume_status",

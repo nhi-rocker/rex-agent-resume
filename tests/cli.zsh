@@ -172,6 +172,10 @@ rules '[["agy","--wrong",{"match":"uuid"}]]'
 reject 'rule missing' "$cli" doctor
 print '{"records":[{"program":"agy","trusted":true,"chosen":true,"command":["agy","private"]}]}' > rules
 [[ $("$cli" status test) == 'Selected by Rex: agy' ]]
+print '{"records":[{"program":"rex","rule":"agent_resume_dashboard","source":"detected","trusted":true,"chosen":true,"command":["rex","do","private"]}]}' > rules
+[[ $("$cli" status test) == 'Selected by Rex: Agent Resume Dashboard' ]]
+print '{"records":[{"program":"rex","rule":"private","trusted":true,"chosen":true}]}' > rules
+[[ $("$cli" status test) == 'Selected by Rex: other program' ]]
 print 'PASS: native checks, rule alternatives, launcher detection and redaction'
 
 # The planner never prints a prompt or override, only a fixed mode or ID.

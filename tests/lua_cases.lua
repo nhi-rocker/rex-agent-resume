@@ -32,6 +32,12 @@ check("status action with simulated terminal and palette", function()
   assert(summary.state == "selected" and summary.command == nil)
   result.records[2].program = "private"
   assert(run({origin="cli"}).program == "other program")
+  result.records[2].program = "rex"
+  result.records[2].rule = "agent_resume_dashboard"
+  assert(run({origin="palette"}).state == "selected")
+  assert(shown == "Selected by Rex: Agent Resume Dashboard")
+  result.records[2].rule = "private"
+  assert(run({origin="cli"}).program == "other program")
 end)
 
 check("watch uses events without printing commands", function()
@@ -189,6 +195,32 @@ check("audit lists unidentified panes without raw process details", function()
   assert(output:find("0 to check") and not output:find("private"),output)
 end)
 
+check("detected dashboards are other terminals and do not change agent totals", function()
+  rex.args = {audit=true}
+  os = {getenv=function() return "plain" end}
+  local output
+  io = {write=function(frame) output=frame end,flush=function() end}
+  rex.on = function() end
+  rex.after = function(_,fn) fn() end
+  rex.call = function() return {sessions={{session_id="example",label="demo"}}} end
+  rex.session.list_blocks = function()
+    return {blocks={{block_id="dashboard"},{block_id="audit"},{block_id="agent"}}}
+  end
+  local records = {
+    dashboard={source="detected",program="rex",rule="agent_resume_dashboard",trusted=true,chosen=true},
+    audit={source="detected",program="rex",untrusted_reason="extra_argument"},
+    agent={source="detected",program="agy",rule="agy",trusted=true,chosen=true},
+  }
+  rex.block.call = function(_,method,args)
+    if method=="size" then return {columns=80} end
+    assert(method=="program_resume_records")
+    return {records={records[args.block_id]}}
+  end
+  require("dashboard")
+  assert(output:find("1 ready") and output:find("0 to check") and output:find("agy 1/1"),output)
+  assert(output:find("2 other panes") and output:find("Dashboard") and output:find("Rex"),output)
+end)
+
 check("new session discovers existing agents without a pane event", function()
   rex.args = {}
   os = {getenv=function() return "plain" end}
@@ -263,7 +295,10 @@ check("palette reuses dashboard per session until closed", function()
   rex.action = function(action)
     if action.title=="Agent Resume Dashboard" then run=action.run end
   end
-  os = {getenv=function(key) if key=="REX_CONFIG" then return "/demo dir/init.lua" end end}
+  rex.block.call = function(creator,method,args)
+    assert(creator=="com.superlogical.terminal" and method=="process" and args.block_id==session)
+    return {child={name="rex"}}
+  end
   rex.layout.block = function(layout) return layout end
   rex.session.list_blocks = function() return {blocks=panes[session]} end
   rex.session.focus_block = function(args) focused=args.block_id; return {} end
@@ -292,7 +327,7 @@ check("palette reuses dashboard per session until closed", function()
   assert(window.layout.flavor=="com.superlogical.terminal.shell")
   local cmd=window.layout.options.command
   assert(#cmd==4 and cmd[1]=="rex" and cmd[2]=="do" and cmd[4]=="--all")
-  assert(cmd[3]=="/demo dir/agent_resume_dashboard.lua")
+  assert(cmd[3]:match("^/.*/agent_resume_dashboard%.lua$"))
   assert(opened==1 and not focused)
   palette()
   assert(opened==1 and focused=="first")
@@ -312,6 +347,39 @@ check("palette reuses dashboard per session until closed", function()
   assert(opened==4)
   rex.session.list_blocks=function() return nil,"offline" end
   assert(not pcall(run) and opened==4)
+end)
+
+check("palette skips both a restored shell and a watcher in an old dashboard pane", function()
+  local run, focused, opened
+  rex.action = function(action) if action.name=="agent_resume_dashboard" then run=action.run end end
+  local function marked(id)
+    return {label="agent_resume_dashboard",placement="placed",block_id=id}
+  end
+  local panes = {marked("old"),marked("watcher")}
+  rex.session.list_blocks = function() return {blocks=panes} end
+  rex.block.call = function(_,method,args)
+    if method=="process" then
+      if args.block_id=="old" then return {child={name="login"},foreground={name="zsh"}} end
+      return {child={name="zsh"},foreground={name="rex"}}
+    end
+    assert(method=="program_resume_records")
+    if args.block_id=="watcher" then return {records={}} end
+    assert(args.block_id=="live")
+    return {records={{program="rex",rule="agent_resume_dashboard",trusted=true,chosen=true}}}
+  end
+  rex.layout.block = function(layout) return layout end
+  rex.session.new_window = function(spec)
+    assert(not opened)
+    opened=spec.layout.options.command
+    return {window_id="new"}
+  end
+  rex.session.focus_block = function(args) focused=args.block_id; return {} end
+  require("agent_resume").setup{resume_dashboard=true}
+  run()
+  assert(opened and not focused)
+  panes[3]=marked("live")
+  run()
+  assert(focused=="live")
 end)
 
 check("dashboard fits phone widths without wrapping", function()

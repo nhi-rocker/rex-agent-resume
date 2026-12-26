@@ -273,6 +273,13 @@ local function inspect(sid, id)
   local report = call("program_resume_records")
   if not report then return nil, "unknown" end
   local records = report.records or {}
+  -- Rex also returns detected commands here. Keep dashboards and rejected
+  -- variations of the launch command out of the coding agent totals.
+  local only = #records == 1 and records[1]
+  if only and only.source == "detected" and only.program == "rex" then
+    if only.rule == "agent_resume_dashboard" then return nil, "Dashboard" end
+    if only.untrusted_reason == "extra_argument" then return nil, "Rex" end
+  end
   if #records > 0 then return classify(records) end
   local process = call("process")
   if not process then return nil, "unknown" end
